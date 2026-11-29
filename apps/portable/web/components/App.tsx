@@ -126,7 +126,7 @@ export default function App() {
 
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
+      if (e.key !== "/" || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey ||
         (e.target instanceof HTMLElement && e.target.closest("input,select,textarea,[contenteditable=true],[role=dialog],dialog"))) return;
       e.preventDefault();
       search.current?.focus();
@@ -229,7 +229,10 @@ export default function App() {
   };
   const pickSubfolder = (path: string | null) => {
     setFolder(path);
-    if (window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      document.getElementById("gallery-folders-toggle")?.focus();
+      setSidebarOpen(false);
+    }
   };
   const quit = async () => {
     try {
@@ -253,18 +256,25 @@ export default function App() {
     ? (snapshot.scan.found ? ("Finding media · " + snapshot.scan.found.toLocaleString()) : "Finding media…")
     : scanError ? (phase === "closed" ? "Could not open folder" : "Scan incomplete") : "";
   const settings = <>
-    <Field id="portable-theme" label="Theme" control={
-      <FormControls.Select value={cfg.theme} onChange={e => update({ theme: e.target.value as Config["theme"] })}>
-        <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-      </FormControls.Select>
-    } />
-    <label className="check-line"><FormControls.Checkbox checked={cfg.showNames} onChange={e => update({ showNames: e.target.checked })} /> Show file names on cards</label>
-    <Field id="portable-fit" label="Grid image fit" control={
-      <FormControls.Select value={cfg.fit} onChange={e => update({ fit: e.target.value as Config["fit"] })}>
-        <option value="cover">Fill tile</option><option value="contain">Fit inside tile</option>
-      </FormControls.Select>
-    } />
-    <Button variant="secondary" onClick={() => void quit()}>Quit Local Media Gallery</Button>
+    <div className="settings-preferences">
+      <Field id="portable-theme" label="Theme" control={
+        <FormControls.Select value={cfg.theme} onChange={e => update({ theme: e.target.value as Config["theme"] })}>
+          <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        </FormControls.Select>
+      } />
+      <label className="check-line">
+        <FormControls.Checkbox checked={cfg.showNames} onChange={e => update({ showNames: e.target.checked })} />
+        Show file names on cards
+      </label>
+      <Field id="portable-fit" label="Grid image fit" control={
+        <FormControls.Select value={cfg.fit} onChange={e => update({ fit: e.target.value as Config["fit"] })}>
+          <option value="cover">Fill tile</option><option value="contain">Fit inside tile</option>
+        </FormControls.Select>
+      } />
+    </div>
+    <div className="settings-session">
+      <Button variant="secondary" onClick={() => void quit()}>Quit Local Media Gallery</Button>
+    </div>
   </>;
   const toolbar = <Toolbar cfg={cfg} update={update} query={query} setQuery={setQuery} searchRef={search}
     shown={items.length} total={indexedAssets.length} scanning={scanning} root={snapshot.root}
@@ -274,10 +284,7 @@ export default function App() {
 
   return <AppFrame host="browser" layout="full-bleed" header={toolbar}>
     <div className="main">
-      {sidebarOpen && <>
-        <button type="button" className="side-scrim" tabIndex={-1} aria-hidden="true" onClick={() => setSidebarOpen(false)} />
-        <Sidebar key={currentGeneration} assets={indexedAssets} folder={folder} rootName={rootName} onSelect={pickSubfolder} />
-      </>}
+      {sidebarOpen && <Sidebar key={currentGeneration} assets={indexedAssets} folder={folder} rootName={rootName} onSelect={pickSubfolder} />}
       <div className="content" aria-label="Media gallery">
         {items.length ? <GalleryView items={items} cfg={cfg} resetKey={[currentGeneration, folder, deferredQuery, cfg.kind, cfg.view].join(":")}
           onOpen={setSelected} onToggleFav={favorite} onFacts={onFacts} /> :

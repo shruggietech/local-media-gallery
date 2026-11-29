@@ -53,13 +53,14 @@ export default function FolderDialog({ root, onOpen, onClose }: {
     onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={submit}>
       <h2 id="folder-title">Open folder</h2>
-      <Field id="folder-path" label="Folder path" control={
-        <FormControls.TextInput value={path} onChange={e => setPath(e.target.value)} autoFocus />
-      } />
+      <div className="folder-path-row">
+        <Field id="folder-path" label="Folder path" control={
+          <FormControls.TextInput value={path} onChange={e => setPath(e.target.value)} autoFocus />
+        } />
+        <Button variant="secondary" onClick={() => void choose()} disabled={busy}>Browse…</Button>
+      </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <Button variant="secondary" onClick={() => void choose()} disabled={busy}>Browse…</Button>
-        <div className="spacer" />
         <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button type="submit" disabled={busy || !path}>Open</Button>
       </div>

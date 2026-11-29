@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState, type CSSProperties } from "react";
 import type { Asset } from "@/lib/types";
 import Icon from "./Icon";
 
@@ -52,48 +52,52 @@ interface Props {
 function Sidebar({ assets, folder, rootName, onSelect }: Props) {
   const { root, total } = useMemo(() => buildTree(assets), [assets]);
   return (
-    <nav className="sidebar" aria-label="Folders">
+    <nav id="gallery-folders" className="sidebar" aria-label="Folders">
       <div className="sidebar-title mono">Folders</div>
-      <button className={"tree-row" + (folder === null ? " is-active" : "")} aria-current={folder === null ? "true" : undefined} onClick={() => onSelect(null)}>
+      <button type="button" className={"tree-root tree-label" + (folder === null ? " is-active" : "")} aria-current={folder === null ? "true" : undefined} onClick={() => onSelect(null)}>
         <Icon name="grid" size={16} />
         <span className="tree-name">All Media</span>
         <span className="tree-count mono">{total.toLocaleString()}</span>
       </button>
       <div className="tree-scroll">
-        {root.children.map((c) => (
-          <TreeNode key={c.path} node={c} depth={0} folder={folder} onSelect={onSelect} />
-        ))}
-        {root.children.length === 0 && <p className="muted tree-empty">{rootName}: no subfolders</p>}
+        {root.children.length > 0 ? <ul className="tree-kids">
+          {root.children.map((c) => (
+            <TreeNode key={c.path} node={c} depth={0} folder={folder} onSelect={onSelect} />
+          ))}
+        </ul> : <p className="muted tree-empty">{rootName}: no subfolders</p>}
       </div>
     </nav>
   );
 }
 
 function TreeNode({ node, depth, folder, onSelect }: { node: Node; depth: number; folder: string | null; onSelect: (f: string | null) => void }) {
-  const inPath = folder !== null && (folder === node.path || folder.startsWith(node.path + "/"));
-  const [open, setOpen] = useState(depth === 0 ? inPath : false);
-  const expanded = open || (inPath && folder !== node.path);
+  const childrenId = useId();
+  const [open, setOpen] = useState<boolean | null>(null);
   const hasKids = node.children.length > 0;
+  const expanded = hasKids && (open ?? (folder !== null && folder.startsWith(node.path + "/")));
   return (
-    <div>
-      <div className={"tree-row" + (folder === node.path ? " is-active" : "")} style={{ paddingLeft: 8 + depth * 16 }}>
-        <button
-          className={"tree-twisty" + (hasKids ? "" : " is-hidden")}
-          aria-label={expanded ? "Collapse" : "Expand"}
-          aria-expanded={hasKids ? expanded : undefined}
-          onClick={() => setOpen(!expanded)}
-          tabIndex={hasKids ? 0 : -1}
-        >
-          <Icon name="chevron" size={14} className="tree-chev" style={{ transform: expanded ? "rotate(90deg)" : undefined }} />
-        </button>
-        <button className="tree-label" aria-current={folder === node.path ? "true" : undefined} onClick={() => onSelect(node.path)} title={node.path}>
+    <li>
+      <div className={"tree-row" + (folder === node.path ? " is-active" : "")}
+        style={{ "--folder-level": Math.min(depth, 3) } as CSSProperties}>
+        {hasKids ? <button
+          type="button"
+          className="tree-twisty"
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${node.name}`}
+          aria-expanded={expanded}
+          aria-controls={childrenId}
+          onClick={() => setOpen(!expanded)}>
+          <Icon name="chevron" size={14} />
+        </button> : <span className="tree-gutter" aria-hidden="true" />}
+        <button type="button" className="tree-label" aria-current={folder === node.path ? "true" : undefined} onClick={() => onSelect(node.path)} title={node.path}>
           <Icon name={folder === node.path ? "folderOpen" : "folder"} size={16} />
           <span className="tree-name">{node.name}</span>
           <span className="tree-count mono">{node.count.toLocaleString()}</span>
         </button>
       </div>
-      {expanded && <div className="tree-kids">{node.children.map((c) => <TreeNode key={c.path} node={c} depth={depth + 1} folder={folder} onSelect={onSelect} />)}</div>}
-    </div>
+      {hasKids && <ul id={childrenId} className="tree-kids" hidden={!expanded}>
+        {expanded && node.children.map((c) => <TreeNode key={c.path} node={c} depth={depth + 1} folder={folder} onSelect={onSelect} />)}
+      </ul>}
+    </li>
   );
 }
 

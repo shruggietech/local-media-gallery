@@ -5,7 +5,7 @@ import { Dialog } from "@brand/web/react/client";
 import { Button, FormControls, IconButton } from "@brand/web/react/server";
 import type { ReactNode, RefObject } from "react";
 import type { Config, KindFilter, SortKey, ViewMode } from "@/lib/types";
-import Icon, { type IconName } from "./Icon";
+import Icon from "./Icon";
 
 interface Props {
   cfg: Config;
@@ -27,17 +27,17 @@ interface Props {
   dismiss?: () => void;
 }
 
-const views: { id: ViewMode; label: string; icon: IconName }[] = [
-  { id: "grid", label: "Grid", icon: "grid" },
-  { id: "tiled", label: "Tiled", icon: "tiled" },
-  { id: "list", label: "List", icon: "list" },
+const views: { id: ViewMode; label: string }[] = [
+  { id: "grid", label: "Grid" },
+  { id: "tiled", label: "Tiled" },
+  { id: "list", label: "List" },
 ];
 
-const kinds: { id: KindFilter; label: string; icon: IconName }[] = [
-  { id: "all", label: "All", icon: "grid" },
-  { id: "image", label: "Photos", icon: "image" },
-  { id: "video", label: "Videos", icon: "video" },
-  { id: "favorites", label: "Favorites", icon: "star" },
+const kinds: { id: KindFilter; label: string }[] = [
+  { id: "all", label: "All media" },
+  { id: "image", label: "Photos" },
+  { id: "video", label: "Videos" },
+  { id: "favorites", label: "Favorites" },
 ];
 
 const sorts: { id: SortKey; label: string }[] = [
@@ -54,80 +54,96 @@ export default function Toolbar(p: Props) {
     cfg.view === "grid"
       ? { label: "Thumbnail Size", min: 100, max: 400, step: 10, value: cfg.gridSize, set: (v: number) => update({ gridSize: v }), text: `${cfg.gridSize}px` }
       : cfg.view === "tiled"
-        ? { label: "Columns", min: 0, max: 10, step: 1, value: cfg.tileColumns, set: (v: number) => update({ tileColumns: v }), text: cfg.tileColumns === 0 ? "Auto" : String(cfg.tileColumns) }
+        ? { label: "Maximum columns", min: 0, max: 10, step: 1, value: cfg.tileColumns, set: (v: number) => update({ tileColumns: v }), text: cfg.tileColumns === 0 ? "Auto" : String(cfg.tileColumns) }
         : { label: "Row Size", min: 40, max: 120, step: 8, value: cfg.listSize, set: (v: number) => update({ listSize: v }), text: `${cfg.listSize}px` };
 
   return (
     <header className="toolbar">
-      <div className="toolbar-row">
-        <button className="icon-btn" onClick={p.toggleSidebar} aria-pressed={p.sidebarOpen} title="Toggle folders" aria-label="Toggle folders">
-          <Icon name="sidebar" />
-        </button>
-        <label className="search">
-          <Icon name="search" size={16} />
-          <input
-            ref={p.searchRef}
-            type="search"
-            placeholder="Search files and folders  ( / )"
-            value={p.query}
-            onChange={(e) => p.setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && (p.setQuery(""), e.currentTarget.blur())}
-            aria-label="Search"
-          />
-        </label>
-
-        <div className="seg" role="group" aria-label="Show">
-          {kinds.map((k) => (
-            <button key={k.id} className={"seg-btn" + (cfg.kind === k.id ? " is-on" : "")} aria-pressed={cfg.kind === k.id} onClick={() => update({ kind: k.id })} title={k.label} aria-label={k.label} disabled={!p.root}>
-              <Icon name={k.icon} size={15} />
-              <span className="seg-text">{k.label}</span>
-            </button>
-          ))}
+      <div className="toolbar-row toolbar-primary">
+        <div className="toolbar-command">
+          <div className="toolbar-group" role="group" aria-label="Folder actions">
+            <Button id="gallery-open-folder" variant="secondary" onClick={p.onOpenFolder}>Open folder</Button>
+            <IconButton id="gallery-folders-toggle" label="Toggle folders" title="Folders"
+              aria-expanded={p.sidebarOpen} aria-controls={p.sidebarOpen ? "gallery-folders" : undefined}
+              icon={<Icon name="sidebar" />} onClick={p.toggleSidebar} />
+            <IconButton label="Refresh" title="Refresh" icon={<Icon name="refresh" />}
+              disabled={!p.root || p.scanning} onClick={p.onRefresh} />
+          </div>
+          <Dialog triggerLabel="Settings" title="Settings" description="Preferences for this gallery.">
+            <div className="settings-body">{p.settings}</div>
+          </Dialog>
         </div>
 
-        <div className="spacer" />
-
-        <Button variant="secondary" onClick={p.onOpenFolder}>Open folder</Button>
-        <IconButton label="Refresh" icon={<Icon name="refresh" />} disabled={!p.root || p.scanning} onClick={p.onRefresh} />
-        <Dialog triggerLabel="Settings" title="Settings" description="Appearance and gallery preferences for this folder.">
-          <div className="settings-body">{p.settings}</div>
-        </Dialog>
+        <div className="toolbar-group toolbar-query" role="group" aria-label="Search and filter">
+          <label className="search">
+            <Icon name="search" size={16} />
+            <input
+              ref={p.searchRef}
+              type="search"
+              placeholder="Search files and folders"
+              title="Search files and folders (Ctrl+/)"
+              value={p.query}
+              onChange={e => p.setQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Escape" && p.query) {
+                  e.preventDefault();
+                  p.setQuery("");
+                }
+              }}
+              aria-label="Search"
+              aria-keyshortcuts="Control+/ Meta+/"
+            />
+          </label>
+          <FormControls.Select disabled={!p.root} value={cfg.kind}
+            onChange={e => update({ kind: e.target.value as KindFilter })} aria-label="Media filter">
+            {kinds.map(kind => <option key={kind.id} value={kind.id}>{kind.label}</option>)}
+          </FormControls.Select>
+        </div>
       </div>
 
-      <div className="toolbar-row toolbar-row--sub">
-        <div className="seg" role="group" aria-label="View">
-          {views.map((v) => (
-            <button key={v.id} className={"seg-btn" + (cfg.view === v.id ? " is-on" : "")} aria-pressed={cfg.view === v.id} onClick={() => update({ view: v.id })} title={`${v.label} view`} aria-label={`${v.label} view`} disabled={!p.root}>
-              <Icon name={v.icon} size={15} />
-              <span className="seg-text">{v.label}</span>
-            </button>
-          ))}
+      <div className="toolbar-row toolbar-display">
+        <div className="toolbar-group toolbar-view" role="group" aria-label="Layout">
+          <label className="toolbar-field">
+            <span>View</span>
+            <FormControls.Select disabled={!p.root} value={cfg.view}
+              onChange={e => update({ view: e.target.value as ViewMode })}>
+              {views.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}
+            </FormControls.Select>
+          </label>
+          <label className="slider">
+            <span>{slider.label}</span>
+            <input type="range" disabled={!p.root} min={slider.min} max={slider.max} step={slider.step} value={slider.value}
+              onChange={e => slider.set(+e.target.value)} aria-label={slider.label} aria-valuetext={slider.text} />
+            <span className="slider-val mono" aria-hidden="true">{slider.text}</span>
+          </label>
         </div>
-        <label className="slider">
-          <span className="slider-label">{slider.label}</span>
-          <input type="range" disabled={!p.root} min={slider.min} max={slider.max} step={slider.step} value={slider.value} onChange={(e) => slider.set(+e.target.value)} aria-label={slider.label} />
-          <span className="slider-val mono">{slider.text}</span>
-        </label>
-        <div className="spacer" />
-        <div className="sortbox">
-          <FormControls.Select disabled={!p.root} value={cfg.sortKey} onChange={(e) => update({ sortKey: e.target.value as SortKey })} aria-label="Sort by">
-            {sorts.map((s) => (
-              <option key={s.id} value={s.id}>
-                Sort: {s.label}
-              </option>
-            ))}
-          </FormControls.Select>
-          <button className="icon-btn" onClick={() => update({ sortDir: cfg.sortDir === "asc" ? "desc" : "asc" })} title={cfg.sortDir === "asc" ? "Ascending" : "Descending"} aria-label="Toggle sort direction" disabled={!p.root}>
-            <Icon name={cfg.sortDir === "asc" ? "up" : "down"} />
-          </button>
+        <div className="toolbar-group toolbar-sort" role="group" aria-label="Sorting">
+          <label className="toolbar-field">
+            <span>Sort by</span>
+            <FormControls.Select disabled={!p.root} value={cfg.sortKey} onChange={e => update({ sortKey: e.target.value as SortKey })}>
+              {sorts.map(sort => <option key={sort.id} value={sort.id}>{sort.label}</option>)}
+            </FormControls.Select>
+          </label>
+          <IconButton label="Descending order" title={cfg.sortDir === "desc" ? "Descending order" : "Ascending order"}
+            aria-pressed={cfg.sortDir === "desc"} disabled={!p.root}
+            icon={<Icon name={cfg.sortDir === "asc" ? "up" : "down"} />}
+            onClick={() => update({ sortDir: cfg.sortDir === "asc" ? "desc" : "asc" })} />
         </div>
+      </div>
+      {p.root && <div className="toolbar-status">
+        <span className="gallery-location mono" title={p.root}>{p.root}</span>
         <span className="count mono" aria-live="polite">
           {p.shown === p.total ? `${p.total.toLocaleString()} items` : `${p.shown.toLocaleString()} of ${p.total.toLocaleString()}`}
         </span>
-      </div>
-      {p.root && <div className="gallery-location mono" title={p.root}>{p.root}</div>}
+      </div>}
       {p.status && <div className="gallery-message" role="status">{p.status}</div>}
-      {p.problem && <div className="gallery-message error-text" role="alert">{p.problem}{p.dismiss && <IconButton label="Dismiss" icon={<Icon name="close" />} onClick={p.dismiss} />}</div>}
+      {p.problem && <div className="gallery-message error-text">
+        <span role="alert">{p.problem}</span>
+        {p.dismiss && <IconButton label="Dismiss" title="Dismiss message" icon={<Icon name="close" />} onClick={() => {
+          p.dismiss?.();
+          document.getElementById("gallery-open-folder")?.focus();
+        }} />}
+      </div>}
     </header>
   );
 }

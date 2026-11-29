@@ -8,6 +8,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 - On 2026-11-29, focus the portable handoff on one Windows x64 ZIP. Open the
   gallery in a dedicated window using an installed browser, let the gallery
   host own shutdown, and remove the logo from the gallery toolbar.
+- Group portable gallery controls by task and use consistent hit targets.
+  Keep folder navigation and viewer controls accessible in narrow windows.
 
 ## [0.3.0]
 

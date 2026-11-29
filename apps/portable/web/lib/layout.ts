@@ -14,6 +14,9 @@ export interface Layout {
 }
 
 const GAP = 8;
+// Leave room for the 44px favorite target and a separate tile open target.
+const MIN_TILE_WIDTH = 104;
+const MIN_TILE_HEIGHT = 56;
 export const LABEL_H = 26;
 export const LIST_ROW_PAD = 8;
 
@@ -67,7 +70,9 @@ export function tiledLayout(items: Asset[], width: number, cfg: Config): Layout 
   const n = items.length;
   const pad = GAP;
   const inner = Math.max(120, width - pad * 2);
-  const cols = cfg.tileColumns > 0 ? cfg.tileColumns : Math.max(2, Math.round(inner / 260));
+  const capacity = Math.max(1, Math.floor((inner + GAP) / (MIN_TILE_WIDTH + GAP)));
+  const requested = cfg.tileColumns || Math.max(1, Math.round(inner / 260));
+  const cols = Math.min(capacity, requested);
   const colW = (inner - GAP * (cols - 1)) / cols;
   const b = alloc(n);
   const heights = new Float64Array(cols).fill(pad);
@@ -75,7 +80,7 @@ export function tiledLayout(items: Asset[], width: number, cfg: Config): Layout 
   for (let i = 0; i < n; i++) {
     let c = 0;
     for (let k = 1; k < cols; k++) if (heights[k] < heights[c] - 0.5) c = k;
-    const h = colW / aspect(items[i]);
+    const h = Math.max(MIN_TILE_HEIGHT, colW / aspect(items[i]));
     b.x[i] = pad + c * (colW + GAP);
     b.y[i] = heights[c];
     b.w[i] = colW;

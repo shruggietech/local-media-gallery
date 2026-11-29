@@ -175,18 +175,30 @@ export async function smoke(target, archive) {
 
     await waitFor(card("red.png"));
     assert.equal(await page.locator(".toolbar img[src*='/brand/logo-']").count(), 0);
-    await waitFor(page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /Nested space/ }));
-    await page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /Nested space/ }).click();
+    const folders = page.getByRole("navigation", { name: "Folders" });
+    const nestedFolder = folders.getByRole("button", { name: /^Nested space/ });
+    await waitFor(nestedFolder);
+    const disclosure = folders.getByRole("button", { name: "Expand Nested space" });
+    await disclosure.click();
+    assert.equal(await folders.getByRole("button", { name: "Collapse Nested space" }).getAttribute("aria-expanded"), "true");
+    await nestedFolder.click();
     await waitFor(card("remove.png"), { state: "hidden" });
     await page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /All Media/ }).click();
     await waitFor(card("remove.png"));
-    await card("List view").click();
+    const view = page.getByRole("combobox", { name: "View", exact: true });
+    await view.selectOption("list");
     await waitFor(page.locator(".list-row").first());
-    await card("Tiled view").click();
+    await view.selectOption("tiled");
     await waitFor(page.locator(".tile").first());
-    await card("Grid view").click();
+    await view.selectOption("grid");
     await waitFor(page.locator(".tile").first());
     const search = page.getByRole("searchbox", { name: "Search" });
+    const folderAction = card("Open folder");
+    await folderAction.focus();
+    await page.keyboard.press("/");
+    assert.equal(await folderAction.evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press("Control+/");
+    assert.equal(await search.evaluate(element => element === document.activeElement), true);
     await search.fill("impossible-name");
     await waitFor(page.getByRole("heading", { name: "Nothing matches" }));
     await search.fill("red.png");
@@ -258,7 +270,7 @@ export async function smoke(target, archive) {
 
     await start();
     await waitFor(card("red.png"));
-    await card("Favorites").click();
+    await page.getByRole("combobox", { name: "Media filter" }).selectOption("favorites");
     await waitFor(card("red.png"));
     await waitFor(card("added.png"), { state: "hidden" });
     await stop();

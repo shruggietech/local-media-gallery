@@ -79,7 +79,7 @@ export default function GalleryView({ items, cfg, resetKey, onOpen, onToggleFav,
           return cfg.view === "list" ? (
             <ListRow key={assetKey(a)} {...common} size={cfg.listSize} />
           ) : (
-            <Tile key={assetKey(a)} {...common} showName={cfg.showNames} fit={cfg.view === "grid" ? cfg.fit : "cover"} labelH={label} />
+            <Tile key={assetKey(a)} {...common} fit={cfg.view === "grid" ? cfg.fit : "contain"} labelH={label} />
           );
         })}
       </div>
@@ -137,7 +137,7 @@ function Preview({ a, fit, onFacts }: { a: Asset; fit: "cover" | "contain"; onFa
   );
 }
 
-const Tile = memo(function Tile(p: ItemProps & { showName: boolean; fit: "cover" | "contain"; labelH: number }) {
+const Tile = memo(function Tile(p: ItemProps & { fit: "cover" | "contain"; labelH: number }) {
   const { a, x, y, w, h, labelH } = p;
   const open = () => p.onOpen(a.id);
   return (
@@ -157,13 +157,10 @@ const Tile = memo(function Tile(p: ItemProps & { showName: boolean; fit: "cover"
         <button
           type="button"
           className={"fav-btn" + (a.fav ? " is-on" : "")}
-          aria-label={a.fav ? "Remove from favorites" : "Add to favorites"}
+          aria-label={`Favorite ${a.name}`}
           aria-pressed={a.fav}
-          onClick={(e) => {
-            e.stopPropagation();
-            p.onToggleFav(a);
-          }}
-          onKeyDown={(e) => e.stopPropagation()}
+          title={a.fav ? "Remove from favorites" : "Add to favorites"}
+          onClick={() => p.onToggleFav(a)}
         >
           <Icon name="star" size={15} fill={a.fav ? "currentColor" : "none"} />
         </button>
@@ -206,13 +203,10 @@ const ListRow = memo(function ListRow(p: ItemProps & { size: number }) {
       <button
         type="button"
         className={"fav-btn fav-btn--static" + (a.fav ? " is-on" : "")}
-        aria-label={a.fav ? "Remove from favorites" : "Add to favorites"}
+        aria-label={`Favorite ${a.name}`}
         aria-pressed={a.fav}
-        onClick={(e) => {
-          e.stopPropagation();
-          p.onToggleFav(a);
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
+        title={a.fav ? "Remove from favorites" : "Add to favorites"}
+        onClick={() => p.onToggleFav(a)}
       >
         <Icon name="star" size={16} fill={a.fav ? "currentColor" : "none"} />
       </button>
