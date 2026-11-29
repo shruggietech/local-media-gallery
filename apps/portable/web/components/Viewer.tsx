@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { IconButton } from "@brand/web/react/server";
 import { assetKey, mediaUrl } from "@/lib/api";
+import { wrapDialogTab } from "@/lib/dialog";
 import { fmtDateTime, fmtDur, fmtSize } from "@/lib/format";
 import type { Asset, MediaFacts } from "@/lib/types";
 import Icon from "./Icon";
@@ -40,6 +41,7 @@ export default function Viewer({ asset, position, count, previous, next, close, 
   return <dialog ref={ref} className="viewer" aria-labelledby="viewer-title"
     onCancel={e => { e.preventDefault(); close(); }}
     onKeyDown={e => {
+      wrapDialogTab(e);
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLVideoElement) return;
       const navigate = e.key === "ArrowLeft" ? previous : e.key === "ArrowRight" ? next : undefined;
       if (navigate) {

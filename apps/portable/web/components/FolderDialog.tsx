@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, FormControls } from "@brand/web/react/server";
 import { api } from "@/lib/api";
+import { wrapDialogTab } from "@/lib/dialog";
 
 export default function FolderDialog({ root, onOpen, onClose }: {
   root: string; onOpen: (path: string) => Promise<void>; onClose: () => void;
@@ -50,6 +51,7 @@ export default function FolderDialog({ root, onOpen, onClose }: {
   };
 
   return <dialog ref={dialog} className="bb-dialog folder-dialog" aria-labelledby="folder-title"
+    onKeyDown={wrapDialogTab}
     onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={submit}>
       <h2 id="folder-title">Open folder</h2>
@@ -62,7 +64,7 @@ export default function FolderDialog({ root, onOpen, onClose }: {
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="dialog-actions">
         <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button type="submit" disabled={busy || !path}>Open</Button>
+        <button type="submit" className="bb-control bb-button bb-button--primary" disabled={busy || !path}>Open</button>
       </div>
     </form>
   </dialog>;

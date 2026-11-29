@@ -12,6 +12,8 @@ import Sidebar from "./Sidebar";
 import Toolbar from "./Toolbar";
 import Viewer from "./Viewer";
 
+const narrowGallery = "(max-width: 47.5rem)";
+
 const sorters: Record<Config["sortKey"], (a: Asset, b: Asset) => number> = {
   name: (a, b) => collator.compare(a.name, b.name),
   date: (a, b) => a.mtime - b.mtime,
@@ -68,7 +70,7 @@ export default function App() {
 
   useEffect(() => {
     let live = true;
-    const narrow = window.matchMedia("(max-width: 760px)");
+    const narrow = window.matchMedia(narrowGallery);
     setSidebarOpen(!narrow.matches);
     void api.state().then(next => { if (live) adopt(next); }).catch(e => { if (live) setError(message(e)); });
     return () => { live = false; };
@@ -229,7 +231,7 @@ export default function App() {
   };
   const pickSubfolder = (path: string | null) => {
     setFolder(path);
-    if (window.matchMedia("(max-width: 760px)").matches) {
+    if (window.matchMedia(narrowGallery).matches) {
       document.getElementById("gallery-folders-toggle")?.focus();
       setSidebarOpen(false);
     }

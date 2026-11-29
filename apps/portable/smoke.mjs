@@ -209,8 +209,12 @@ export async function smoke(target, archive) {
     await waitFor(open);
     assert.deepEqual(await pixel(open.getByRole("img", { name: "red.png" })), [255, 0, 0, 255]);
     await page.screenshot({ path: path.join(screenshots, "viewer.png") });
+    const viewerClose = open.getByRole("button", { name: "Close viewer" });
+    assert.equal(await viewerClose.evaluate(element => element === document.activeElement), true);
     await page.keyboard.press("Tab");
-    assert.equal(await open.evaluate(dialog => dialog.contains(document.activeElement)), true);
+    assert.equal(await open.getByRole("button", { name: "Previous", exact: true }).evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await viewerClose.evaluate(element => element === document.activeElement), true);
     await open.getByRole("button", { name: "Add to favorites" }).click();
     await waitFor(open.getByRole("button", { name: "Remove from favorites" }));
     await page.keyboard.press("Escape");

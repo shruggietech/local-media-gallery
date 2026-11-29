@@ -80,7 +80,7 @@ export default function Toolbar(p: Props) {
             <input
               ref={p.searchRef}
               type="search"
-              placeholder="Search files and folders"
+              placeholder="Search media"
               title="Search files and folders (Ctrl+/)"
               value={p.query}
               onChange={e => p.setQuery(e.target.value)}
@@ -111,7 +111,7 @@ export default function Toolbar(p: Props) {
             </FormControls.Select>
           </label>
           <label className="slider">
-            <span>{slider.label}</span>
+            <span>{cfg.view === "grid" ? "Size" : slider.label}</span>
             <input type="range" disabled={!p.root} min={slider.min} max={slider.max} step={slider.step} value={slider.value}
               onChange={e => slider.set(+e.target.value)} aria-label={slider.label} aria-valuetext={slider.text} />
             <span className="slider-val mono" aria-hidden="true">{slider.text}</span>
