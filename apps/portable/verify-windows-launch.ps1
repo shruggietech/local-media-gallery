@@ -25,7 +25,9 @@ $gallery = $null
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
 Add-Type @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class PortableDesktop {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
@@ -43,6 +45,11 @@ public static class PortableDesktop {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+    [DllImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] static extern uint GetWindowOwner(IntPtr hwnd, out uint pid);
+    delegate bool WindowCallback(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maximum);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint first, uint second, bool attach);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
@@ -56,6 +63,23 @@ public static class PortableDesktop {
         if (!GetClientRect(window, out client) || !ClientToScreen(window, ref origin))
             throw new InvalidOperationException("Could not locate the foreground browser client area.");
         return new int[] { origin.x, origin.y, client.right, client.bottom };
+    }
+
+    public static IntPtr[] VisibleWindows(uint process) {
+        var windows = new List<IntPtr>();
+        EnumWindows((window, unused) => {
+            uint owner;
+            GetWindowOwner(window, out owner);
+            if (owner == process && IsWindowVisible(window)) windows.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
+    }
+
+    public static string Title(IntPtr window) {
+        var title = new StringBuilder(512);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString();
     }
 
     public static bool Focus(IntPtr window) {
@@ -151,19 +175,66 @@ function Open-Gallery {
     return $process
 }
 
-function Find-BrowserWindow {
-    Get-Process -Name 'msedge', 'chrome', 'brave', 'chromium' -ErrorAction SilentlyContinue | Where-Object {
-        $_.MainWindowTitle -like 'Local Media Gallery*' -and $_.MainWindowHandle -eq [PortableDesktop]::GetForegroundWindow()
-    } | Select-Object -First 1
+function Safe-Title($Window) {
+    return [PortableDesktop]::Title($Window) -creplace '(?i)(/start/)[A-Z2-7]+', '$1[redacted]'
+}
+
+function Find-BrowserWindow($Observation) {
+    $candidates = [Collections.Generic.List[object]]::new()
+    $browser = Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='brave.exe' OR Name='chromium.exe'"
+    foreach ($process in $browser) {
+        $appMode = $process.CommandLine -cmatch '(?:^|\s)"?--app=http://127\.0\.0\.1:\d+/start/[A-Z2-7]+(?:\s|"|$)'
+        $privateProfile = $process.CommandLine -cmatch '(?:^|\s)"?--user-data-dir='
+        $childProcess = $process.CommandLine -cmatch '(?:^|\s)"?--type='
+        if ($childProcess) { continue }
+        $windows = [PortableDesktop]::VisibleWindows($process.ProcessId)
+        $candidate = [ordered]@{ pid = $process.ProcessId; parentPid = $process.ParentProcessId; executable = $process.Name;
+            appMode = $appMode; dedicatedProfile = $privateProfile; windows = @(foreach ($window in $windows) { Safe-Title $window }) }
+        $candidates.Add($candidate)
+        if (!$appMode -or !$privateProfile) { continue }
+        foreach ($window in $windows) {
+            $title = [PortableDesktop]::Title($window)
+            $document = Find-Control $window 'Local Media Gallery' ([Windows.Automation.ControlType]::Document)
+            if ($title -notlike '*Local Media Gallery*' -and !$document) { continue }
+            $Observation.candidates = $candidates.ToArray()
+            return [pscustomobject]@{ Id = $process.ProcessId; Path = $process.ExecutablePath; Window = $window }
+        }
+    }
+    $Observation.candidates = $candidates.ToArray()
+}
+
+function Get-ClientFrame($Window) {
+    $bounds = [PortableDesktop]::ClientBounds($Window)
+    $client = [Drawing.Rectangle]::new($bounds[0], $bounds[1], $bounds[2], $bounds[3])
+    $screen = [Drawing.Rectangle]::Intersect($client, [Windows.Forms.Screen]::FromHandle($Window).Bounds)
+    if ($screen.Width -lt 100 -or $screen.Height -lt 100) { throw 'The attributed browser client is too small to capture.' }
+    $bitmap = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+        return $bitmap
+    } catch {
+        $bitmap.Dispose()
+        throw
+    } finally { $graphics.Dispose() }
+}
+
+function Save-StartupFailure($Observation, [int]$Launch) {
+    $foreground = [PortableDesktop]::GetForegroundWindow()
+    if ($foreground -eq [IntPtr]::Zero) { return }
+    $Observation.foregroundTitle = Safe-Title $foreground
+    try {
+        $bitmap = Get-ClientFrame $foreground
+        try {
+            $file = "native-startup-timeout-$Launch.png"
+            $bitmap.Save((Join-Path $EvidenceDirectory $file), [Drawing.Imaging.ImageFormat]::Png)
+            $Observation.foregroundFrame = $file
+        } finally { $bitmap.Dispose() }
+    } catch { $Observation.captureError = $_.ToString() }
 }
 
 function Observe-AppWindow($Browser) {
-    $window = $Browser.MainWindowHandle
-    $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId=$($Browser.Id)").CommandLine
-    if ($commandLine -cnotmatch '(?:^|\s)"?--app=http://127\.0\.0\.1:\d+/start/[A-Z2-7]+(?:\s|"|$)' -or
-        $commandLine -cnotmatch '(?:^|\s)"?--user-data-dir=') {
-        throw 'The foreground window is not running the gallery in a dedicated browser app view.'
-    }
+    $window = $Browser.Window
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $byTab = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
         [Windows.Automation.ControlType]::Tab)
@@ -188,20 +259,14 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
         if ($Window -ne [PortableDesktop]::GetForegroundWindow()) { return }
         $viewer.imageExposed = [bool](Find-Control $Window 'red.png' ([Windows.Automation.ControlType]::Image))
         $viewer.mediaError = [bool](Find-Control $Window 'Media unavailable. The file may have moved or its format may require a different browser.')
-        $bounds = [PortableDesktop]::ClientBounds($Window)
-        $client = [Drawing.Rectangle]::new($bounds[0], $bounds[1], $bounds[2], $bounds[3])
-        $screen = [Drawing.Rectangle]::Intersect($client, [Windows.Forms.Screen]::FromHandle($Window).Bounds)
-        if ($screen.Width -lt 100 -or $screen.Height -lt 100) { throw 'The attributed browser client is too small to capture.' }
-        $bitmap = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
-        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $bitmap = Get-ClientFrame $Window
         try {
-            $graphics.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
             $best = 0
             $lastRow = @{}
-            for ($y = [int]($screen.Height * 0.2); $y -lt $screen.Height * 0.9; $y += 8) {
+            for ($y = [int]($bitmap.Height * 0.2); $y -lt $bitmap.Height * 0.9; $y += 8) {
                 $thisRow = @{}
                 $run = 0
-                for ($x = [int]($screen.Width * 0.14); $x -lt $screen.Width * 0.86; $x += 8) {
+                for ($x = [int]($bitmap.Width * 0.14); $x -lt $bitmap.Width * 0.86; $x += 8) {
                     $sample = $bitmap.GetPixel($x, $y)
                     if ($sample.$Color -ge 225 -and $sample.G -le 30 -and
                         ($Color -eq 'R' -and $sample.B -le 30 -or $Color -eq 'B' -and $sample.R -le 30)) {
@@ -222,7 +287,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
             $viewer.maxConnectedSamples = [Math]::Max($viewer.maxConnectedSamples, $best)
             if ($viewer.mediaError) { throw 'The visible browser viewer reported that the fixture image was unavailable.' }
             return $best -ge 6
-        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+        } finally { $bitmap.Dispose() }
     }
     Click-Button $Window 'Close viewer'
 }
@@ -289,9 +354,18 @@ try {
     $additionalFailure = $null
     for ($launch = 1; $launch -le 2; $launch++) {
         $gallery = Open-Gallery
-        $browser = Wait-For 'the gallery app window in the foreground' { Find-BrowserWindow } 30
-        $window = $browser.MainWindowHandle
-        $steps.Add([ordered]@{ launch = $launch; galleryPid = $gallery.Id; browserPid = $browser.Id; ordinaryLaunch = $true })
+        $startup = [ordered]@{ launch = $launch; galleryPid = $gallery.Id; ordinaryLaunch = $true; candidates = @() }
+        $steps.Add($startup)
+        try {
+            $browser = Wait-For 'a dedicated browser window containing Local Media Gallery' { Find-BrowserWindow $startup } 30
+            $window = $browser.Window
+            $startup.browserPid = $browser.Id
+            $startup.autoFocused = $window -eq [PortableDesktop]::GetForegroundWindow()
+            if (!$startup.autoFocused) { $null = Wait-For 'the attributed browser window foreground' { [PortableDesktop]::Focus($window) } 5 }
+        } catch {
+            Save-StartupFailure $startup $launch
+            throw
+        }
         $steps.Add((Observe-AppWindow $browser))
         Save-ImageFrame $window "native-red-$launch" 'R'
         if ($launch -eq 2) {
