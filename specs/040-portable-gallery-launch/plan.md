@@ -1,12 +1,13 @@
 # S040 implementation plan
 
 1. Keep the Go loopback host and embedded static gallery. Bind and initialize
-   the host before handing its session URL to the operating system. Use the
-   registered Windows browser handler and remove browser discovery, private
-   browser profile management, and browser process supervision.
+   the host before passing its session URL to an installed browser in app
+   mode. Keep a separate gallery browser profile and remove browser process
+   supervision. The launcher has no ordinary browser fallback.
 2. Preserve independent host shutdown through Quit, signals, and the existing
    idle fallback. Surface a Windows startup error to a user launching the
    console-free executable. Retain session checks and gallery file access.
+   Remove both theme variants of the logo from the toolbar.
 3. Build one Windows x64 ZIP and pass its exact path to the existing package
    and browser smoke. Use an isolated Windows desktop for Explorer extraction,
    ordinary double-click, visible browse, Quit, and repeated launch.

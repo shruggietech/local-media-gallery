@@ -39,11 +39,7 @@ async function brandAssets() {
   const source = path.join(root, "brand", "kit");
   const target = path.join(web, "public", "brand");
   await mkdir(target, { recursive: true });
-  for (const [from, to] of [
-    ["logos/svg/localmedia-gallery-horizontal-color.svg", "logo-dark.svg"],
-    ["logos/svg/localmedia-gallery-horizontal-light.svg", "logo-light.svg"],
-    ["favicons/favicon.svg", "favicon.svg"],
-  ]) await copyFile(path.join(source, from), path.join(target, to));
+  await copyFile(path.join(source, "favicons", "favicon.svg"), path.join(target, "favicon.svg"));
   await mkdir(path.join(target, "fonts"), { recursive: true });
   await copyFile(path.join(source, "fonts/fonts.css"), path.join(target, "fonts/fonts.css"));
   await cp(path.join(source, "fonts/woff2"), path.join(target, "fonts/woff2"), { recursive: true });

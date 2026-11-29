@@ -174,6 +174,7 @@ export async function smoke(target, archive) {
     await start();
 
     await waitFor(card("red.png"));
+    assert.equal(await page.locator(".toolbar img[src*='/brand/logo-']").count(), 0);
     await waitFor(page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /Nested space/ }));
     await page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /Nested space/ }).click();
     await waitFor(card("remove.png"), { state: "hidden" });
@@ -213,7 +214,7 @@ export async function smoke(target, archive) {
     await page.keyboard.press("Escape");
     await search.fill("");
     await page.screenshot({ path: path.join(screenshots, "gallery.png") });
-    steps.push("automatic recursive open, folder tree, search, grid, tiled, list, fixture pixels, focus, favorite, MP4 seek");
+    steps.push("automatic recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
 
     const before = await state();
     const former = before.assets.find(item => item.path.endsWith("/red.png"));

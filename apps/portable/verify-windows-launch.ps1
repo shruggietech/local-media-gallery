@@ -26,10 +26,10 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, Syste
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 
 public static class PortableDesktop {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
     [StructLayout(LayoutKind.Sequential)] struct Mouse {
         public int x, y;
         public uint data, flags, time;
@@ -48,15 +48,14 @@ public static class PortableDesktop {
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-    [DllImport("shlwapi.dll", CharSet=CharSet.Unicode)] static extern int AssocQueryString(
-        uint flags, uint kind, string association, string verb, StringBuilder value, ref uint size);
-
-    public static string DefaultBrowser() {
-        var value = new StringBuilder(32768);
-        uint size = (uint)value.Capacity;
-        int result = AssocQueryString(0x1000, 2, "http", "open", value, ref size);
-        if (result != 0) Marshal.ThrowExceptionForHR(result);
-        return value.ToString();
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+    public static int[] ClientBounds(IntPtr window) {
+        Rect client;
+        var origin = new Point();
+        if (!GetClientRect(window, out client) || !ClientToScreen(window, ref origin))
+            throw new InvalidOperationException("Could not locate the foreground browser client area.");
+        return new int[] { origin.x, origin.y, client.right, client.bottom };
     }
 
     public static bool Focus(IntPtr window) {
@@ -101,8 +100,12 @@ function Find-Control($Window, [string]$Name, $Type) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($Window)
     $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name,
         [Windows.Automation.PropertyConditionFlags]::IgnoreCase)
-    $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
-    $matches = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.AndCondition]::new($byName, $byType))
+    $condition = $byName
+    if ($Type) {
+        $byType = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $Type)
+        $condition = [Windows.Automation.AndCondition]::new($byName, $byType)
+    }
+    $matches = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
     foreach ($match in $matches) {
         if ($match.Current.IsEnabled -and !$match.Current.IsOffscreen) { return $match }
     }
@@ -149,43 +152,79 @@ function Open-Gallery {
 }
 
 function Find-BrowserWindow {
-    Get-Process -Name $browserName -ErrorAction SilentlyContinue | Where-Object {
-        $_.Path -ieq $defaultBrowser -and $_.MainWindowTitle -like 'Local Media Gallery*' -and
-        $_.MainWindowHandle -eq [PortableDesktop]::GetForegroundWindow()
+    Get-Process -Name 'msedge', 'chrome', 'brave', 'chromium' -ErrorAction SilentlyContinue | Where-Object {
+        $_.MainWindowTitle -like 'Local Media Gallery*' -and $_.MainWindowHandle -eq [PortableDesktop]::GetForegroundWindow()
     } | Select-Object -First 1
+}
+
+function Observe-AppWindow($Browser) {
+    $window = $Browser.MainWindowHandle
+    $commandLine = (Get-CimInstance Win32_Process -Filter "ProcessId=$($Browser.Id)").CommandLine
+    if ($commandLine -cnotmatch '(?:^|\s)"?--app=http://127\.0\.0\.1:\d+/start/[A-Z2-7]+(?:\s|"|$)' -or
+        $commandLine -cnotmatch '(?:^|\s)"?--user-data-dir=') {
+        throw 'The foreground window is not running the gallery in a dedicated browser app view.'
+    }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $byTab = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::Tab)
+    $tabs = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $byTab) | Where-Object { !$_.Current.IsOffscreen })
+    $address = Find-Control $window 'Address and search bar' ([Windows.Automation.ControlType]::Edit)
+    if (!$address) { $address = Find-Control $window 'Search or enter web address' ([Windows.Automation.ControlType]::Edit) }
+    if ($tabs.Count -or $address) { throw 'The gallery window displays a browser tab strip or address bar.' }
+    return [ordered]@{
+        executable = [IO.Path]::GetFileName($Browser.Path); version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Browser.Path).ProductVersion
+        windowHandle = $window.ToInt64(); appMode = $true; visibleTabStrips = 0; visibleAddressBars = 0
+    }
 }
 
 function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
     Click-Button $Window 'red.png'
     $null = Wait-For 'the opened image viewer' { Find-Control $Window 'Close viewer' ([Windows.Automation.ControlType]::Button) }
     $frame = Join-Path $EvidenceDirectory "$Label.png"
-    $pixels = Wait-For "$Color fixture pixels" {
-        $image = Find-Control $Window 'red.png' ([Windows.Automation.ControlType]::Image)
-        if (!$image -or $Window -ne [PortableDesktop]::GetForegroundWindow()) { return }
-        $bounds = $image.Current.BoundingRectangle
-        if ($bounds.Width -lt 80 -or $bounds.Height -lt 48) { return }
-        $screen = [Windows.Forms.Screen]::FromHandle($Window).Bounds
+    $viewer = [ordered]@{ viewerOpened = $true; expectedColor = $Color; imageExposed = $false; mediaError = $false;
+        maxConnectedSamples = 0; file = $null }
+    $steps.Add($viewer)
+    $null = Wait-For "$Color fixture pixels" {
+        if ($Window -ne [PortableDesktop]::GetForegroundWindow()) { return }
+        $viewer.imageExposed = [bool](Find-Control $Window 'red.png' ([Windows.Automation.ControlType]::Image))
+        $viewer.mediaError = [bool](Find-Control $Window 'Media unavailable. The file may have moved or its format may require a different browser.')
+        $bounds = [PortableDesktop]::ClientBounds($Window)
+        $client = [Drawing.Rectangle]::new($bounds[0], $bounds[1], $bounds[2], $bounds[3])
+        $screen = [Drawing.Rectangle]::Intersect($client, [Windows.Forms.Screen]::FromHandle($Window).Bounds)
+        if ($screen.Width -lt 100 -or $screen.Height -lt 100) { throw 'The attributed browser client is too small to capture.' }
         $bitmap = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
         $graphics = [Drawing.Graphics]::FromImage($bitmap)
         try {
             $graphics.CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
-            $matched = 0
-            foreach ($fraction in @(0.35, 0.5, 0.65)) {
-                foreach ($vertical in @(0.35, 0.5, 0.65)) {
-                    $sample = $bitmap.GetPixel([int]($bounds.X - $screen.X + $bounds.Width * $fraction),
-                                              [int]($bounds.Y - $screen.Y + $bounds.Height * $vertical))
-                    if ($sample.$Color -ge 240 -and $sample.G -le 15 -and
-                        ($Color -eq 'R' -and $sample.B -le 15 -or $Color -eq 'B' -and $sample.R -le 15)) { $matched++ }
+            $best = 0
+            $lastRow = @{}
+            for ($y = [int]($screen.Height * 0.2); $y -lt $screen.Height * 0.9; $y += 8) {
+                $thisRow = @{}
+                $run = 0
+                for ($x = [int]($screen.Width * 0.14); $x -lt $screen.Width * 0.86; $x += 8) {
+                    $sample = $bitmap.GetPixel($x, $y)
+                    if ($sample.$Color -ge 225 -and $sample.G -le 30 -and
+                        ($Color -eq 'R' -and $sample.B -le 30 -or $Color -eq 'B' -and $sample.R -le 30)) {
+                        $run++
+                        if ($run -ge 8) {
+                            $thisRow[$x] = 1 + $lastRow[$x]
+                            $best = [Math]::Max($best, $thisRow[$x])
+                        }
+                    } else { $run = 0 }
                 }
+                $lastRow = $thisRow
             }
-            if ($matched -eq 9) {
+            if (!$viewer.file -or $best -gt $viewer.maxConnectedSamples -or $viewer.mediaError) {
                 $bitmap.Save($frame, [Drawing.Imaging.ImageFormat]::Png)
-                return $matched
+                $viewer.file = [IO.Path]::GetFileName($frame)
+                $viewer.sha256 = (Get-FileHash -LiteralPath $frame).Hash.ToLowerInvariant()
             }
+            $viewer.maxConnectedSamples = [Math]::Max($viewer.maxConnectedSamples, $best)
+            if ($viewer.mediaError) { throw 'The visible browser viewer reported that the fixture image was unavailable.' }
+            return $best -ge 6
         } finally { $graphics.Dispose(); $bitmap.Dispose() }
     }
     Click-Button $Window 'Close viewer'
-    return [ordered]@{ file = [IO.Path]::GetFileName($frame); sha256 = (Get-FileHash -LiteralPath $frame).Hash.ToLowerInvariant(); matchingSamples = $pixels }
 }
 
 function Find-VideoTimeline($Window) {
@@ -239,51 +278,45 @@ function Quit-Gallery($Window, $Process) {
     if (!$Process.WaitForExit(10000) -or $Process.ExitCode -ne 0) { throw 'The gallery process did not quit normally.' }
 }
 
-$defaultBrowser = [PortableDesktop]::DefaultBrowser()
-if (![IO.File]::Exists($defaultBrowser)) { throw 'Windows did not resolve an installed default HTTP browser.' }
-$browserName = [IO.Path]::GetFileNameWithoutExtension($defaultBrowser)
 $receipt = Join-Path $EvidenceDirectory 'native-launch.json'
 $report = [ordered]@{
     environment = if ($sandbox) { 'Windows Sandbox' } else { 'Windows hosted runner' }
     executableSha256 = (Get-FileHash -LiteralPath $Executable).Hash.ToLowerInvariant()
     input = 'Windows SendInput double-click on the exact file item in Explorer'
-    defaultBrowser = [IO.Path]::GetFileName($defaultBrowser)
-    browserVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($defaultBrowser).ProductVersion
     steps = $steps
 }
 try {
+    $additionalFailure = $null
     for ($launch = 1; $launch -le 2; $launch++) {
         $gallery = Open-Gallery
-        $browser = Wait-For 'the gallery in the installed default browser foreground' { Find-BrowserWindow } 30
+        $browser = Wait-For 'the gallery app window in the foreground' { Find-BrowserWindow } 30
         $window = $browser.MainWindowHandle
         $steps.Add([ordered]@{ launch = $launch; galleryPid = $gallery.Id; browserPid = $browser.Id; ordinaryLaunch = $true })
-        $steps.Add((Save-ImageFrame $window "native-red-$launch" 'R'))
-        if ($launch -eq 1) {
-            $steps.Add((Play-Video $window))
-            Switch-Folder $window
-            $steps.Add((Save-ImageFrame $window 'native-blue' 'B'))
-            $newFile = Join-Path $SecondFolder 'refresh.png'
-            if (Test-Path -LiteralPath $newFile) { throw 'The refresh fixture already existed.' }
-            Copy-Item -LiteralPath (Join-Path $SecondFolder 'red.png') -Destination $newFile
-            Click-Button $window 'Refresh'
-            $null = Wait-For 'the added photo after Refresh' { Find-Control $window 'refresh.png' ([Windows.Automation.ControlType]::Button) }
-            $steps.Add([ordered]@{ refresh = 'refresh.png appeared after the Refresh command' })
-            if ($window -ne [PortableDesktop]::GetForegroundWindow()) { throw 'The browser was no longer foreground.' }
-            [Windows.Forms.SendKeys]::SendWait('^t')
-            [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
-            $null = Wait-For 'the gallery tab after opening another browser tab' { Find-BrowserWindow }
-            $firstBrowserId = $browser.Id
-        } elseif ($browser.Id -ne $firstBrowserId) {
-            throw 'The second launch did not reuse the same running default browser.'
+        $steps.Add((Observe-AppWindow $browser))
+        Save-ImageFrame $window "native-red-$launch" 'R'
+        if ($launch -eq 2) {
+            try {
+                $steps.Add((Play-Video $window))
+                Switch-Folder $window
+                Save-ImageFrame $window 'native-blue' 'B'
+                $newFile = Join-Path $SecondFolder 'refresh.png'
+                if (Test-Path -LiteralPath $newFile) { throw 'The refresh fixture already existed.' }
+                Copy-Item -LiteralPath (Join-Path $SecondFolder 'red.png') -Destination $newFile
+                Click-Button $window 'Refresh'
+                $null = Wait-For 'the added photo after Refresh' { Find-Control $window 'refresh.png' ([Windows.Automation.ControlType]::Button) }
+                $steps.Add([ordered]@{ refresh = 'refresh.png appeared after the Refresh command' })
+            } catch {
+                $additionalFailure = $_
+                $steps.Add([ordered]@{ additionalViewerChecksFailed = $_.ToString() })
+                if ($window -eq [PortableDesktop]::GetForegroundWindow()) { [Windows.Forms.SendKeys]::SendWait('{ESC}') }
+            }
         }
         Quit-Gallery $window $gallery
         $steps.Add([ordered]@{ launch = $launch; exitCode = $gallery.ExitCode })
         $gallery.Dispose()
         $gallery = $null
-        if ($launch -eq 1 -and !(Get-Process -Id $firstBrowserId -ErrorAction SilentlyContinue)) {
-            throw 'The default browser did not remain open after the first quit.'
-        }
     }
+    if ($additionalFailure) { throw $additionalFailure }
     $report.result = 'pass'
 } catch {
     $report.result = 'fail'

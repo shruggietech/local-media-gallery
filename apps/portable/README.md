@@ -2,8 +2,9 @@
 
 Browse local photos and videos in a folder and its subfolders on Windows x64.
 In File Explorer, use **Extract All** on the ZIP, then double-click
-**LocalMediaGallery.exe**. The gallery opens in your installed default browser
-and works locally. The browser determines which formats it can display or play.
+**LocalMediaGallery.exe**. The gallery opens in a dedicated app window using
+your installed Microsoft Edge, Google Chrome, Brave, or Chromium and works
+locally. The browser determines which formats it can display or play.
 
 Place the executable alongside the media or select **Open folder** in the toolbar.
 **Folder path** accepts a path if you prefer to enter it directly. Windows may show
@@ -14,7 +15,8 @@ Use grid, tiled, or list view. Search file and folder names, choose a subtree, o
 Gallery indexes, favorites, and presentation preferences are kept in a private
 per-device profile. You can move or share the media folder and rediscover it on
 another computer. Select **Settings → Quit Local Media Gallery** to stop the local
-host. Closing the tab also allows the host to stop after sustained inactivity.
+host. Closing the app window also allows the host to stop after sustained
+inactivity.
 
 `BUILD.json` identifies the exact source and executable digest. The adjacent SHA-256 file covers the archive.
 

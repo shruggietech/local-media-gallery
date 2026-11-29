@@ -63,11 +63,6 @@ export default function Toolbar(p: Props) {
         <button className="icon-btn" onClick={p.toggleSidebar} aria-pressed={p.sidebarOpen} title="Toggle folders" aria-label="Toggle folders">
           <Icon name="sidebar" />
         </button>
-        <div className="brand" title="Local Media Gallery">
-          <img className="logo logo-dark" src="/brand/logo-dark.svg" alt="Local Media Gallery" height={34} />
-          <img className="logo logo-light" src="/brand/logo-light.svg" alt="" aria-hidden="true" height={34} />
-        </div>
-
         <label className="search">
           <Icon name="search" size={16} />
           <input

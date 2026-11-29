@@ -17,8 +17,6 @@ body { margin: 0; font: 400 0.875rem/1.5 var(--bb-typography-body-family); }
 button { font: inherit; color: inherit; }
 h2 { font-family: var(--bb-typography-display-family); }
 :focus-visible { outline: var(--bb-focus-width) solid var(--bb-focus-ring); outline-offset: var(--bb-focus-offset); }
-.logo-light, .bb-light .logo-dark { display: none; }
-.bb-light .logo-light { display: inline-block; }
 .mono { font-family: var(--lo-font-mono); font-size: 0.8em; }
 .muted { color: var(--lo-fg-muted); }
 .spacer { flex: 1; }
@@ -66,8 +64,6 @@ h2 { font-family: var(--bb-typography-display-family); }
 .toolbar { background: var(--lo-panel); border-bottom: 1px solid var(--lo-border); flex: none; position: relative; z-index: 20; }
 .toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 16px; min-height: 52px; }
 .toolbar-row--sub { padding-top: 0; min-height: 44px; flex-wrap: wrap; }
-.brand { display: flex; align-items: center; margin-right: 4px; }
-.brand .logo { height: 30px; width: auto; }
 .icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid transparent; background: transparent; cursor: pointer; color: var(--lo-fg); flex: none; }
 .icon-btn:hover:not(:disabled) { background: var(--lo-hover); }
 .icon-btn[aria-pressed="true"], .icon-btn.is-on { color: var(--lo-accent); }

@@ -8,17 +8,22 @@ import (
 	"runtime"
 )
 
-func openDefaultBrowser(address string) error {
-	opener := "xdg-open"
+func browserCandidates() []string {
 	if runtime.GOOS == "darwin" {
-		opener = "/usr/bin/open"
+		return []string{
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+			"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		}
 	}
-	cmd := exec.Command(opener, address)
-	if err := cmd.Start(); err != nil {
-		return err
+	var candidates []string
+	for _, browser := range []string{"google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"} {
+		if candidate, err := exec.LookPath(browser); err == nil {
+			candidates = append(candidates, candidate)
+		}
 	}
-	go cmd.Wait()
-	return nil
+	return candidates
 }
 
 func showLaunchError(error) {}

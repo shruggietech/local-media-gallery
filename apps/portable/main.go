@@ -76,8 +76,8 @@ func run(folder string, noOpen bool) error {
 	go func() { terminated <- host.Serve(ln) }()
 	if noOpen {
 		fmt.Println(s.launchURL())
-	} else if err := openDefaultBrowser(s.launchURL()); err != nil {
-		return fmt.Errorf("open the default browser: %w", err)
+	} else if err := openGalleryWindow(s.launchURL(), filepath.Join(s.stateDir, "browser")); err != nil {
+		return fmt.Errorf("open the gallery window: %w", err)
 	}
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

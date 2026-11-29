@@ -6,7 +6,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - Add a portable Go and static Next.js gallery candidate with recursive browsing, direct search and view controls, and per-gallery private state. On 2026-11-24, choose a single portable distribution per target and qualify the successor independently of the published v0.3.0 release.
 - On 2026-11-29, focus the portable handoff on one Windows x64 ZIP. Open the
-  gallery in the installed default browser and let the gallery host own shutdown.
+  gallery in a dedicated window using an installed browser, let the gallery
+  host own shutdown, and remove the logo from the gallery toolbar.
 
 ## [0.3.0]
 
