@@ -11,7 +11,8 @@ Repository and documentation checks passed. The Windows test suite passed
 Chromium smoke passed. The smoke rendered the fixture image, played and sought
 the MP4, checked that the toolbar has no logo, switched and refreshed folders,
 verified original bytes, and checked Quit and reopening. This smoke uses
-`--no-open`.
+`--no-open`. An additional offscreen check of the same executable in installed
+Edge 158.0.4370.45 decoded the red fixture and sought the MP4 to 1.5 seconds.
 
 ## Isolated Windows desktop
 
