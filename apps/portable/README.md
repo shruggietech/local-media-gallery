@@ -1,15 +1,26 @@
 # Local Media Gallery portable candidate
 
-Browse local photos and videos in a folder and its subfolders. Open **LocalMediaGallery.exe** on Windows x64. On Linux x64 and Apple Silicon macOS, extract the tarball and run `./LocalMediaGallery` from the extracted directory. Use the archive for your operating system and architecture. A current Chrome, Edge, Brave, or Chromium installation provides the gallery window and video decoding. The launcher can also open the default browser.
+Browse local photos and videos in a folder and its subfolders on Windows x64.
+In File Explorer, use **Extract All** on the ZIP, then double-click
+**LocalMediaGallery.exe**. The gallery opens in your installed default browser
+and works locally. The browser determines which formats it can display or play.
 
-Place the executable alongside the media, pass a folder as its argument, or select **Open folder** in the toolbar. Linux can use Zenity or KDialog for the native picker. **Folder path** accepts a path on any supported host. Windows may show the normal trust prompt for an unsigned executable. Apple Silicon builds are intended for local candidate review and use Go's default ad-hoc executable signature.
+Place the executable alongside the media or select **Open folder** in the toolbar.
+**Folder path** accepts a path if you prefer to enter it directly. Windows may show
+its normal trust prompt for an unsigned executable.
 
 Use grid, tiled, or list view. Search file and folder names, choose a subtree, or filter for photos, videos, or favorites. Open an item to view it, use the arrow keys to move between items, and press Escape to return. **Refresh** discovers additions and removals. The local browser determines which formats and codecs play.
 
-Gallery indexes, favorites, and presentation preferences are kept in a private per-device profile. You can move or share the media folder and rediscover it on another computer. **Settings** includes **Quit Local Media Gallery**. The host also exits after the gallery window closes and stops checking in.
+Gallery indexes, favorites, and presentation preferences are kept in a private
+per-device profile. You can move or share the media folder and rediscover it on
+another computer. Select **Settings → Quit Local Media Gallery** to stop the local
+host. Closing the tab also allows the host to stop after sustained inactivity.
 
 `BUILD.json` identifies the exact source and executable digest. The adjacent SHA-256 file covers the archive.
 
 ## Maintainer commands
 
-After `npm ci`, use `node apps/portable/build.mjs native` to build an archive for this host. `node apps/portable/build.mjs all` cross-builds all three targets. The build uses Go 1.26.11 and the platform tar command. Windows cross-packaging also uses Python 3.12 to set Unix executable permissions. Run the extracted-archive smoke test with `node apps/portable/qualify.mjs` after installing Playwright Chromium.
+On Windows, run `npm ci` and `node apps/portable/build.mjs windows-x64` to
+build the ZIP. The build uses Go 1.26.11 and Windows tar. After installing
+Playwright Chromium, run `node apps/portable/qualify.mjs windows-x64` for the
+extracted-archive smoke test.

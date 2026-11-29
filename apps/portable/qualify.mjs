@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { build, command, hostTarget, output } from "./build.mjs";
@@ -24,13 +24,8 @@ try {
     process.stdout.write(command(process.execPath, ["--test", "tests/*.test.mjs"]));
     process.stdout.write(command(process.execPath, ["scripts/check-docs.mjs"]));
   }
-  await build([target]);
-  const extension = target === "windows-x64" ? ".zip" : ".tar.gz";
-  const source = command("git", ["rev-parse", "--short=12", "HEAD"]).trim();
-  const matches = (await readdir(output)).filter(name => name.startsWith("local-media-gallery-" + target + "-" + source) && name.endsWith(extension));
-  const expected = matches.find(name => !name.includes("-dirty")) ?? matches[0];
-  assert.ok(expected, "Archive was generated");
-  await smoke(target, path.join(output, expected));
+  const [archive] = await build([target]);
+  await smoke(target, archive);
 } finally {
   clearTimeout(hold);
   const seconds = Number(((performance.now() - started) / 1000).toFixed(3));

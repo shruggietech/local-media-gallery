@@ -96,6 +96,7 @@ export async function build(selected) {
   await cp(path.join(web, "out"), path.join(staging, "ui", "dist"), { recursive: true });
   const buildEnv = { ...process.env, CGO_ENABLED: "0" };
   process.stdout.write(command(go, ["test", "-mod=readonly", "./..."], { cwd: staging, env: buildEnv }));
+  const archives = [];
   for (const name of selected) {
     const target = targets[name];
     const packageDir = path.join(staging, name);
@@ -128,7 +129,9 @@ export async function build(selected) {
     const archiveHash = digest(await readFile(archivePath));
     await writeFile(archivePath + ".sha256", archiveHash + "  " + archive + "\n", "utf8");
     console.log(archivePath);
+    archives.push(archivePath);
   }
+  return archives;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

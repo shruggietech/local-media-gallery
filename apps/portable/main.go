@@ -43,12 +43,12 @@ func main() {
 	if folder == "" {
 		exe, err := os.Executable()
 		if err != nil {
-			exit(err)
+			exit(err, *noOpen)
 		}
 		folder = filepath.Dir(exe)
 	}
 	if err := run(folder, *noOpen); err != nil {
-		exit(err)
+		exit(err, *noOpen)
 	}
 }
 
@@ -74,18 +74,10 @@ func run(folder string, noOpen bool) error {
 	host := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
 	terminated := make(chan error, 1)
 	go func() { terminated <- host.Serve(ln) }()
-	var windowClosed <-chan struct{}
 	if noOpen {
 		fmt.Println(s.launchURL())
-	} else {
-		window, err := openAppWindow(s.launchURL())
-		if err != nil {
-			return err
-		}
-		if window != nil {
-			windowClosed = window.done
-			defer window.cleanup()
-		}
+	} else if err := openDefaultBrowser(s.launchURL()); err != nil {
+		return fmt.Errorf("open the default browser: %w", err)
 	}
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -102,7 +94,6 @@ func run(folder string, noOpen bool) error {
 			return nil
 		case <-sig.Done():
 		case <-s.done:
-		case <-windowClosed:
 		case now := <-tick.C:
 			if noOpen {
 				continue
@@ -128,7 +119,10 @@ func run(folder string, noOpen bool) error {
 	}
 }
 
-func exit(err error) {
+func exit(err error, noOpen bool) {
 	fmt.Fprintln(os.Stderr, "Local Media Gallery:", err)
+	if !noOpen {
+		showLaunchError(err)
+	}
 	os.Exit(1)
 }
