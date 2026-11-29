@@ -19,10 +19,13 @@ Edge 158.0.4370.45 decoded the red fixture and sought the MP4 to 1.5 seconds.
 Windows Sandbox extracted the archive through Windows Compressed Folders and
 matched the executable hash. Explorer double-click started the exact
 executable. The observer timed out waiting for a foreground app window and did
-not capture the window or any rendered pixels. The revised observer records an
-attributed window independently of whether it initially took focus. Its
-follow-up has not yet run. Sandbox was stopped and reported no running
-instance.
+not capture the window or any rendered pixels. The revised observer attributed an installed Edge app-mode window to the
+exact executable and found the gallery document after focusing it. Edge
+received the app-mode flag and dedicated profile. The observer then flagged
+visible tab or address controls without identifying which control. The test
+stopped before checking native image pixels, MP4, Quit or relaunch. The
+absence of browser chrome remains unverified. Sandbox was stopped and
+reported no running instance.
 
 The earlier tab-opening build and initial Extract All wizard automation
 timeout remain diagnostic evidence. The literal Extract All wizard did not
