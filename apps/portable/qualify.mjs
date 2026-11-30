@@ -5,6 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { app, build, command, hostTarget, output } from "./build.mjs";
 import { extractPortable, smoke } from "./smoke.mjs";
+import { verifyWindowsStartup } from "./verify-windows-startup.mjs";
 
 const target = process.argv[2] || hostTarget;
 const packageOnly = process.argv[3] === "--package-only";
@@ -39,6 +40,10 @@ try {
       };
       await writeFile(path.join(output, "evidence-" + target + "-package.json"), JSON.stringify(result, null, 2) + "\n");
       console.log(`Verified ${result.executable} using ${archiveExtraction} from ${result.archive}`);
+      const startup = await verifyWindowsStartup(executable, directory, output);
+      await writeFile(path.join(output, "evidence-" + target + "-startup.json"),
+        JSON.stringify({ ...result, checks: startup }, null, 2) + "\n");
+      console.log(startup.join("\n"));
     });
   } else {
     checks.push(() => smoke(target, archive));

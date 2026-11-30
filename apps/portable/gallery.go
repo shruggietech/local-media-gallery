@@ -85,10 +85,11 @@ type scanState struct {
 }
 
 type gallery struct {
-	root       *os.Root
-	path       string
-	db         *sql.DB
-	generation string
+	root        *os.Root
+	path        string
+	db          *sql.DB
+	generation  string
+	startupDirs map[string]bool
 
 	mu       sync.RWMutex
 	cfg      config
@@ -108,7 +109,7 @@ CREATE TABLE IF NOT EXISTS favorites (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), started INTEGER NOT NULL);`
 
-func openGallery(path, stateDir, generation string) (*gallery, error) {
+func openGallery(path, stateDir, generation string, preferMediaDirs bool) (*gallery, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -120,6 +121,14 @@ func openGallery(path, stateDir, generation string) (*gallery, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
+	}
+	var startupDirs map[string]bool
+	if preferMediaDirs {
+		startupDirs, err = preferredStartupDirs(root.FS())
+		if err != nil {
+			root.Close()
+			return nil, err
+		}
 	}
 	dir := filepath.Join(stateDir, fmt.Sprintf("%x", sha256.Sum256([]byte(path))))
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -137,14 +146,17 @@ func openGallery(path, stateDir, generation string) (*gallery, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	g := &gallery{root: root, path: path, db: db, generation: generation, cfg: defaultConfig()}
+	g := &gallery{root: root, path: path, db: db, generation: generation, startupDirs: startupDirs, cfg: defaultConfig()}
 	if _, err := db.Exec(schema); err != nil {
 		g.close()
 		return nil, err
 	}
-	if err := g.readIndex(); err != nil {
-		g.close()
-		return nil, err
+	// The saved full-root inventory also backs explicit opens of this directory.
+	if len(startupDirs) == 0 {
+		if err := g.readIndex(); err != nil {
+			g.close()
+			return nil, err
+		}
 	}
 	var raw string
 	if err := db.QueryRow("SELECT data FROM settings WHERE id=1").Scan(&raw); err == nil {
@@ -157,6 +169,30 @@ func openGallery(path, stateDir, generation string) (*gallery, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+func preferredStartupDirs(root fs.FS) (map[string]bool, error) {
+	entries, err := fs.ReadDir(root, ".")
+	if err != nil {
+		return nil, err
+	}
+	dirs := make(map[string]bool)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		switch entry.Name() {
+		case "_data", "_media", "_images", "_photos", "_loops", "_reels", "_shorts", "_videos":
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			if !linked(info) {
+				dirs[entry.Name()] = true
+			}
+		}
+	}
+	return dirs, nil
 }
 
 func (g *gallery) close() {
@@ -199,6 +235,31 @@ func (g *gallery) readIndex() error {
 	}
 	g.setIndex(items)
 	return g.db.QueryRow("SELECT EXISTS(SELECT 1 FROM snapshot)").Scan(&g.complete)
+}
+
+func (g *gallery) finishScopedScan(ctx context.Context, items []asset) error {
+	rows, err := g.db.QueryContext(ctx, "SELECT id FROM favorites")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	favorites := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		favorites[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].Favorite = favorites[items[i].ID]
+	}
+	g.setIndex(items)
+	g.complete = true
+	return nil
 }
 
 var mediaTypes = map[string]string{
@@ -244,6 +305,12 @@ func (g *gallery) refresh(ctx context.Context, started int64) {
 		if path == "." {
 			return nil
 		}
+		if len(g.startupDirs) != 0 && !strings.Contains(path, "/") && !g.startupDirs[path] {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if strings.HasPrefix(entry.Name(), ".") || entry.Type()&fs.ModeSymlink != 0 {
 			if entry.IsDir() {
 				return fs.SkipDir
@@ -283,10 +350,11 @@ func (g *gallery) refresh(ctx context.Context, started int64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err == nil {
-		err = g.publish(ctx, started, items)
-	}
-	if err == nil {
-		err = g.readIndex()
+		if len(g.startupDirs) != 0 {
+			err = g.finishScopedScan(ctx, items)
+		} else if err = g.publish(ctx, started, items); err == nil {
+			err = g.readIndex()
+		}
 	}
 	if err != nil {
 		if !g.complete && len(items) > 0 {

@@ -41,19 +41,20 @@ func main() {
 		os.Exit(2)
 	}
 	folder := flag.Arg(0)
-	if folder == "" {
+	preferMediaDirs := folder == ""
+	if preferMediaDirs {
 		exe, err := os.Executable()
 		if err != nil {
 			exit(err, *noOpen)
 		}
 		folder = filepath.Dir(exe)
 	}
-	if err := run(folder, *noOpen); err != nil {
+	if err := run(folder, *noOpen, preferMediaDirs); err != nil {
 		exit(err, *noOpen)
 	}
 }
 
-func run(folder string, noOpen bool) error {
+func run(folder string, noOpen, preferMediaDirs bool) error {
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -69,7 +70,7 @@ func run(folder string, noOpen bool) error {
 	defer ln.Close()
 	s := &server{address: ln.Addr().String(), token: rand.Text(), stateDir: filepath.Join(cfg, "local-media-gallery-portable"), static: content, done: make(chan struct{}, 1)}
 	defer s.close()
-	if err := s.changeGallery(folder, ""); err != nil {
+	if err := s.changeGallery(folder, "", preferMediaDirs); err != nil {
 		s.openErr = err.Error()
 	}
 	host := &http.Server{Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}

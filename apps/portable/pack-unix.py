@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Write a Unix archive from Windows build staging."""
+"""Pack one Linux executable from Windows build staging."""
 
 import pathlib
 import sys
@@ -7,17 +7,16 @@ import tarfile
 
 
 def pack(source: pathlib.Path, output: pathlib.Path, executable: str) -> None:
-    with tarfile.open(output, "w:gz") as archive:
-        for file in sorted(source.rglob("*")):
-            if not file.is_file():
-                continue
-            name = file.relative_to(source).as_posix()
-            info = archive.gettarinfo(str(file), name)
-            info.mode = 0o755 if name == executable else 0o644
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            with file.open("rb") as data:
-                archive.addfile(info, data)
+    file = source / executable
+    with tarfile.open(output, "w:gz", format=tarfile.USTAR_FORMAT) as archive:
+        info = archive.gettarinfo(str(file), executable)
+        if not info.isreg():
+            raise ValueError("Linux portable executable must be a regular file")
+        info.mode = 0o755
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        with file.open("rb") as data:
+            archive.addfile(info, data)
 
 
 if __name__ == "__main__":

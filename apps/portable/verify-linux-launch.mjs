@@ -92,14 +92,20 @@ export async function linuxLaunch(archive) {
     const sidecar = red + ".json";
     const blue = path.join(secondary, "blue.png");
     const added = path.join(home, "added.png");
+    const imageRoots = path.join(primary, "_images");
+    const videoRoots = path.join(primary, "_videos");
+    const scopedPhoto = path.join(imageRoots, "Nested", "scoped.png");
+    const scopedClip = path.join(videoRoots, "scoped.mp4");
     await Promise.all([writeFile(red, image("#ff0000")), copyFile(path.join(app, "fixtures", "silent.mp4"), clip),
-      writeFile(sidecar, '{"keep":"original"}\n'), writeFile(blue, image("#0000ff"))]);
+      writeFile(sidecar, '{"keep":"original"}\n'), writeFile(blue, image("#0000ff")),
+      writeFile(path.join(primary, "_media"), "A regular file does not select a startup folder."),
+      writeFile(path.join(work, "wrong-working-directory.png"), image("#00ff00"))]);
     const originals = new Map(await Promise.all([red, clip, sidecar, blue].map(async file => [file, digest(await readFile(file))])));
     await chmod(secondary, 0o555);
     await assert.rejects(writeFile(path.join(secondary, "write-probe"), "probe", { flag: "wx" }), /EACCES|EPERM|EROFS/);
 
     const activePort = path.join(profile, "local-media-gallery-portable", "browser", "DevToolsActivePort");
-    const start = async label => {
+    const start = async (label, firstItem) => {
       await unlink(activePort).catch(error => { if (error.code !== "ENOENT") throw error; });
       host = spawn(executable, [], { cwd: work, stdio: ["ignore", "ignore", "pipe"],
         env: { ...process.env, XDG_CONFIG_HOME: profile, PATH: tools + path.delimiter + process.env.PATH } });
@@ -115,7 +121,7 @@ export async function linuxLaunch(archive) {
       const page = await until(() => connection.contexts().flatMap(context => context.pages())
         .find(page => page.url().startsWith(observed.address.origin + "/")), "Page in the real installed browser");
       page.setDefaultTimeout(10000);
-      await page.getByRole("button", { name: "red.png", exact: true }).waitFor();
+      await page.getByRole("button", { name: firstItem, exact: true }).waitFor();
       assert.equal(await page.title(), "Local Media Gallery");
       const window = await until(() => nativeWindow(observed.pid), "Visible native gallery app window");
       const geometry = await page.evaluate(() => ({ outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio }));
@@ -128,6 +134,17 @@ export async function linuxLaunch(archive) {
       report.windows.push({ ...window, ...geometry, browserPid: Number(observed.pid), executable: observed.executable,
         appMode: true, x11Class: windowClass[2], x11AppInstance: "URL-specific", screenshot: label + "-window.png" });
       return { page, capture };
+    };
+    const waitReady = page => page.waitForFunction(async () => {
+      const response = await fetch("/api/status");
+      return response.ok && (await response.json()).scan.phase === "ready";
+    });
+    const openFolder = async (page, folder) => {
+      await page.getByRole("button", { name: "Open folder", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "Open folder", exact: true });
+      await picker.getByRole("textbox", { name: "Folder path" }).fill(folder);
+      await picker.getByRole("button", { name: "Open", exact: true }).click();
+      await picker.waitFor({ state: "hidden" });
     };
     const quit = async page => {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -142,9 +159,12 @@ export async function linuxLaunch(archive) {
         .catch(error => { if (error.code === "ENOENT") return true; throw error; }), "Installed Chrome releases the private profile");
     };
 
-    const { page, capture } = await start("ordinary");
+    const { page, capture } = await start("ordinary", "red.png");
     const card = name => page.getByRole("button", { name, exact: true });
     const dialog = name => page.getByRole("dialog", { name, exact: true });
+    await waitReady(page);
+    assert.equal(await card("wrong-working-directory.png").count(), 0);
+    report.checks.push("automatic fallback scans the executable directory from a different working directory");
     await card("red.png").click();
     assert.deepEqual(await pixel(dialog("red.png").getByRole("img", { name: "red.png" })), [255, 0, 0, 255]);
     capture("image-window.png");
@@ -165,17 +185,33 @@ export async function linuxLaunch(archive) {
     await dialog("Open folder").getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog("Open folder").waitFor({ state: "hidden" });
     await card("added.png").waitFor();
-    await card("Open folder").click();
-    await dialog("Open folder").getByRole("textbox", { name: "Folder path" }).fill(secondary);
-    await dialog("Open folder").getByRole("button", { name: "Open", exact: true }).click();
+    await openFolder(page, secondary);
     await card("blue.png").click();
     assert.deepEqual(await pixel(dialog("blue.png").getByRole("img", { name: "blue.png" })), [0, 0, 255, 255]);
     report.checks.push("refresh, cancel folder dialog, typed path to a read-only folder");
     await page.keyboard.press("Escape");
     await quit(page);
 
-    const reopened = await start("relaunch");
-    await reopened.page.getByRole("button", { name: "added.png", exact: true }).waitFor();
+    await Promise.all([mkdir(path.dirname(scopedPhoto), { recursive: true }), mkdir(videoRoots)]);
+    await Promise.all([
+      writeFile(scopedPhoto, image("#408d7d")),
+      copyFile(path.join(app, "fixtures", "silent.mp4"), scopedClip),
+    ]);
+    const reopened = await start("relaunch", "scoped.png");
+    const reopenedCard = name => reopened.page.getByRole("button", { name, exact: true });
+    await waitReady(reopened.page);
+    await reopenedCard("scoped.mp4").waitFor();
+    assert.equal(await reopenedCard("red.png").count(), 0, "Automatic launch must exclude the full-root cache");
+    assert.equal(await reopenedCard("added.png").count(), 0, "Automatic launch must exclude unrelated media");
+    await writeFile(path.join(imageRoots, "added-to-scope.png"), image("#408d7d"));
+    await reopenedCard("Refresh").click();
+    await reopenedCard("added-to-scope.png").waitFor();
+    await waitReady(reopened.page);
+    assert.equal(await reopenedCard("red.png").count(), 0, "Refresh must keep the automatic startup scope");
+    await openFolder(reopened.page, primary);
+    await reopenedCard("added.png").waitFor();
+    await reopenedCard("scoped.png").waitFor();
+    report.checks.push("automatic launch scans multiple recognized folders, scoped refresh, explicit full-root folder selection");
     await quit(reopened.page);
     for (const [file, hash] of originals) assert.equal(digest(await readFile(file)), hash, path.basename(file));
     report.checks.push("Quit closes the app window and host, ordinary relaunch, original-byte readback");

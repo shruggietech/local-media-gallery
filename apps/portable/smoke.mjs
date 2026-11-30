@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { Resvg } from "@resvg/resvg-js";
 import { productVersion } from "../../scripts/product-version.mjs";
+import { readLinuxExecutable } from "./linux-archive.mjs";
 import { app, command, digest, hostTarget, output, root, targets } from "./build.mjs";
 
 export const terminal = child => new Promise((resolve, reject) => {
@@ -26,11 +27,11 @@ export async function withDeadline(promise, milliseconds, description) {
   }
 }
 
-async function readyAddress(child) {
+export async function readyAddress(child) {
   let text = "";
   for await (const data of child.stdout.iterator({ destroyOnReturn: false })) {
     text += data;
-    const found = text.match(/http:\/\/127\.0\.0\.1:\d+\/start\/[A-Z2-7]+/);
+    const found = text.match(/http:\/\/127\.0\.0\.1:\d+\/start\/[A-Z2-7]+(?=\r?\n)/);
     if (found) return found[0];
   }
   throw new Error("The portable host did not report its loopback address.");
@@ -214,12 +215,20 @@ async function checkRepeat(viewer, duration, repeats) {
 export async function extractPortable(target, archive, primary) {
   assert.equal(target, hostTarget, "Archive verification must run on its target");
   await mkdir(primary, { recursive: true });
-  const archiveHash = digest(await readFile(archive));
+  const archiveBytes = await readFile(archive);
+  const archiveHash = digest(archiveBytes);
   assert.equal((await readFile(archive + ".sha256", "utf8")).split(" ")[0], archiveHash);
+  const expectedEntry = targets[target].binary;
+  const build = JSON.parse(await readFile(path.join(path.dirname(archive), "evidence-" + target + "-build.json"), "utf8"));
+  assert.equal(build.archive, path.basename(archive));
+  assert.equal(build.archiveHash, archiveHash);
+  assert.equal(build.target, target);
+  assert.equal(build.executable, expectedEntry);
+  assert.equal(build.version, productVersion);
+  if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
+
   let archiveExtraction = "tar";
-  let build;
   if (target === "windows-x64") {
-    const expectedEntry = targets[target].binary;
     assert.equal(command("tar", ["-tf", archive]).replace(/\r?\n$/, ""), expectedEntry,
       "The Windows ZIP must contain only the executable at its root");
     const extract = await readFile(path.join(app, "extract-windows-zip.ps1"), "utf8");
@@ -227,20 +236,17 @@ export async function extractPortable(target, archive, primary) {
       env: { ...process.env, LMG_PORTABLE_ZIP: archive, LMG_PORTABLE_ZIP_DESTINATION: primary },
       timeout: 30000,
     }).trim();
-    assert.deepEqual(await readdir(primary), [expectedEntry], "Windows extraction must produce only the executable");
-    build = JSON.parse(await readFile(path.join(path.dirname(archive), "evidence-" + target + "-build.json"), "utf8"));
-    assert.equal(build.archive, path.basename(archive));
-    assert.equal(build.archiveHash, archiveHash);
   } else {
-    command("tar", ["-xf", archive, "-C", primary]);
-    build = JSON.parse(await readFile(path.join(primary, "BUILD.json"), "utf8"));
+    assert.equal(digest(readLinuxExecutable(archiveBytes, expectedEntry)), build.sha256);
+    command("tar", ["-xpf", archive, "-C", primary]);
   }
-  assert.equal(build.target, target);
-  assert.equal(build.executable, targets[target].binary);
-  assert.equal(build.version, productVersion);
-  const executable = path.join(primary, build.executable);
+  assert.deepEqual(await readdir(primary), [expectedEntry], "Extraction must produce only the executable");
+  const executable = path.join(primary, expectedEntry);
+  if (target === "linux-x64") {
+    const info = await stat(executable);
+    assert.ok(info.isFile() && (info.mode & 0o7777) === 0o755, "Linux extraction must preserve executable mode");
+  }
   assert.equal(digest(await readFile(executable)), build.sha256);
-  if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
   assert.equal(command(executable, ["--version"]).trim(), `Local Media Gallery ${build.version} ${build.revision}`);
   return { executable, build, archiveHash, archiveExtraction };
 }
@@ -290,7 +296,7 @@ export async function smoke(target, archive) {
   const external = [];
   let url;
   const start = async () => {
-    child = spawn(executable, ["--no-open"], {
+    child = spawn(executable, ["--no-open", primary], {
       cwd: scratch, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, APPDATA: profile, LOCALAPPDATA: profile, XDG_CONFIG_HOME: profile, HOME: profile },
     });
@@ -439,7 +445,7 @@ export async function smoke(target, archive) {
     await page.keyboard.press("Escape");
     await filter.selectOption("all");
     await page.screenshot({ path: path.join(screenshots, "gallery.png") });
-    steps.push("automatic recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
+    steps.push("explicit recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
     steps.push("bottom bar at standard and compact widths, still and animated image zoom, in-video ten-second seek, loop video zoom and reset");
 
     await card("Settings").click();
@@ -461,9 +467,12 @@ export async function smoke(target, archive) {
     assert.equal(noticeText, await noticeResponse.text());
     assert.ok(noticeText.includes((await readFile(path.join(root, "LICENSE"), "utf8")).trim()));
     assert.match(noticeText, /Permission is hereby granted/);
+    const [noticeDownload] = await Promise.all([page.waitForEvent("download"), saveNotice.click()]);
+    assert.equal(noticeDownload.suggestedFilename(), "LocalMediaGallery-Licenses.txt");
+    assert.equal(await readFile(await noticeDownload.path(), "utf8"), noticeText);
     await page.keyboard.press("Escape");
     await waitFor(settings, { state: "hidden" });
-    steps.push("embedded license notices are readable offline from Settings");
+    steps.push("embedded license notices are readable and downloadable offline from Settings");
 
     await card("silent.mp4").click();
     await checkRepeat(video, 4, false);
