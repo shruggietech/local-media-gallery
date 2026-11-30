@@ -36,9 +36,8 @@ async function readyAddress(child) {
   throw new Error("The portable host did not report its loopback address.");
 }
 
-export function image(hex) {
-  return new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96"><rect width="160" height="96" fill="' +
-    hex + '"/></svg>').render().asPng();
+export function image(hex, width = 160, height = 96) {
+  return new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="${hex}"/></svg>`).render().asPng();
 }
 
 async function readOnly(directory) {
@@ -83,6 +82,85 @@ export async function seek(locator) {
     video.pause();
     return { width: video.videoWidth, duration: video.duration, position: video.currentTime };
   });
+}
+
+async function fitsStage(viewer) {
+  const loaded = viewer.locator(".viewer-media--sized");
+  await loaded.waitFor();
+  const stage = await viewer.locator(".viewer-stage").boundingBox();
+  const media = await loaded.boundingBox();
+  assert.ok(stage && media, "The viewer has a visible stage and media");
+  assert.ok(media.x >= stage.x - 1 && media.x + media.width <= stage.x + stage.width + 1,
+    "Media fits the stage width");
+  assert.ok(media.y >= stage.y - 1 && media.y + media.height <= stage.y + stage.height + 1,
+    "Media fits the stage height");
+  return media;
+}
+
+async function hasBottomControls(viewer) {
+  const stage = await viewer.locator(".viewer-stage").boundingBox();
+  const dialog = await viewer.boundingBox();
+  assert.ok(stage && dialog, "The viewer and its stage are visible");
+  for (const name of ["Previous", "Next", "Details", "Close viewer"]) {
+    const control = await viewer.getByRole("button", { name, exact: true }).boundingBox();
+    assert.ok(control && control.y >= stage.y + stage.height - 1, name + " is below the stage");
+    assert.ok(control.y + control.height <= dialog.y + dialog.height + 1, name + " fits inside the viewer");
+  }
+}
+
+async function wheel(target, delta) {
+  const page = target.page();
+  await target.hover();
+  await page.mouse.wheel(0, delta);
+  // Allow scrolling and the resulting rendered layout to settle.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function mediaWidth(viewer) {
+  return viewer.locator(".viewer-media--sized").evaluate(element => element.getBoundingClientRect().width);
+}
+
+async function zoomBothWays(viewer) {
+  const stage = viewer.locator(".viewer-stage");
+  const initial = await mediaWidth(viewer);
+  await wheel(stage, -120);
+  const enlarged = await mediaWidth(viewer);
+  assert.ok(enlarged > initial + 1, "Wheel up enlarges the media");
+  await wheel(stage, 120);
+  assert.ok((await mediaWidth(viewer)) < enlarged - 1, "Wheel down reduces the media");
+}
+
+async function checkSeekControls(viewer) {
+  const page = viewer.page();
+  const video = viewer.locator("video");
+  const back = viewer.getByRole("button", { name: "Back 10 seconds", exact: true });
+  const forward = viewer.getByRole("button", { name: "Forward 10 seconds", exact: true });
+  const waitForPosition = seconds => page.waitForFunction(target => {
+    const element = document.querySelector(".viewer-media");
+    return element instanceof HTMLVideoElement && element.readyState >= 1 &&
+      !element.seeking && Math.abs(element.currentTime - target) < 0.15;
+  }, seconds);
+  await video.evaluate(element => {
+    element.pause();
+    element.currentTime = 2;
+  });
+  await waitForPosition(2);
+  assert.equal(await video.evaluate(element => element.duration), 24, "Seek fixture duration");
+  for (const [button, position] of [[forward, 12], [back, 2], [back, 0], [forward, 10], [forward, 20], [forward, 24]]) {
+    await button.click();
+    await waitForPosition(position);
+    assert.equal(await video.evaluate(element => element.paused), true, "Seeking preserves pause");
+  }
+  await video.evaluate(async element => {
+    element.currentTime = 1;
+    await element.play();
+  });
+  await forward.click();
+  await page.waitForFunction(() => {
+    const element = document.querySelector(".viewer-media");
+    return element instanceof HTMLVideoElement && !element.paused && !element.seeking && element.currentTime >= 10.85;
+  });
+  await video.evaluate(element => element.pause());
 }
 
 export async function extractPortable(target, archive, primary) {
@@ -130,10 +208,15 @@ export async function smoke(target, archive) {
   const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, primary);
 
   const nested = path.join(primary, "Nested space", "Café");
-  await mkdir(nested, { recursive: true });
+  const ordinaryVideos = path.join(nested, "_loops-archive");
+  const loopFolder = path.join(primary, "_loops");
+  await Promise.all([ordinaryVideos, loopFolder].map(dir => mkdir(dir, { recursive: true })));
   const red = path.join(nested, "red.png");
   const sidecar = red + ".json";
-  const clip = path.join(nested, "silent.mp4");
+  const clip = path.join(ordinaryVideos, "silent.mp4");
+  const loopClip = path.join(loopFolder, "seek.mp4");
+  const animation = path.join(primary, "animated.gif");
+  const oversized = path.join(primary, "oversized.png");
   const removed = path.join(primary, "remove.png");
   const added = path.join(primary, "added.png");
   const blue = path.join(secondary, "red.png");
@@ -142,8 +225,14 @@ export async function smoke(target, archive) {
   await Promise.all([
     writeFile(red, asset.red), writeFile(blue, asset.blue), writeFile(removed, asset.other),
     writeFile(sidecar, sidecarText), copyFile(path.join(app, "fixtures", "silent.mp4"), clip),
+    // Generated locally from FFmpeg color (32x32 at 2 fps for 24s) and testsrc (two frames).
+    copyFile(path.join(app, "fixtures", "seek.mp4"), loopClip),
+    copyFile(path.join(app, "fixtures", "animated.gif"), animation),
+    writeFile(oversized, image("#408d7d", 1800, 1200)),
   ]);
-  const originals = new Map(await Promise.all([red, blue, sidecar, clip].map(async file => [file, digest(await readFile(file))])));
+  const originals = new Map(await Promise.all(
+    [red, blue, sidecar, clip, loopClip, animation, oversized].map(async file => [file, digest(await readFile(file))]),
+  ));
   const restore = await readOnly(secondary);
   let child, ended, browser, page, context;
   let processError = "";
@@ -169,6 +258,14 @@ export async function smoke(target, archive) {
   const card = name => page.getByRole("button", { name, exact: true });
   const modal = name => page.getByRole("dialog", { name });
   const waitFor = async (selector, options = {}) => selector.waitFor({ timeout: 10000, ...options });
+  const stretch = () => modal("Settings").getByRole("checkbox", { name: "Stretch to fill", exact: true });
+  const openFolder = async folder => {
+    await card("Open folder").click();
+    const dialog = modal("Open folder");
+    await dialog.getByRole("textbox", { name: "Folder path" }).fill(folder);
+    await dialog.getByRole("button", { name: "Open", exact: true }).click();
+    await waitFor(dialog, { state: "hidden" });
+  };
   const stop = async () => {
     await card("Settings").click();
     await modal("Settings").getByRole("button", { name: "Quit Local Media Gallery" }).click();
@@ -202,6 +299,7 @@ export async function smoke(target, archive) {
     await page.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: /All Media/ }).click();
     await waitFor(card("remove.png"));
     const view = page.getByRole("combobox", { name: "View", exact: true });
+    assert.equal(await view.inputValue(), "tiled", "A fresh gallery opens in Tiled");
     await view.selectOption("list");
     await waitFor(page.locator(".list-row").first());
     await view.selectOption("tiled");
@@ -224,6 +322,9 @@ export async function smoke(target, archive) {
     const open = modal("red.png");
     await waitFor(open);
     assert.deepEqual(await pixel(open.getByRole("img", { name: "red.png" })), [255, 0, 0, 255]);
+    assert.ok((await fitsStage(open)).width > 160, "Stretch to fill enlarges a small image by default");
+    assert.equal(await open.getByRole("button", { name: "Forward 10 seconds", exact: true }).count(), 0);
+    await hasBottomControls(open);
     await page.screenshot({ path: path.join(screenshots, "viewer.png") });
     const viewerClose = open.getByRole("button", { name: "Close viewer" });
     assert.equal(await viewerClose.evaluate(element => element === document.activeElement), true);
@@ -231,25 +332,62 @@ export async function smoke(target, archive) {
     assert.equal(await open.getByRole("button", { name: "Previous", exact: true }).evaluate(element => element === document.activeElement), true);
     await page.keyboard.press("Shift+Tab");
     assert.equal(await viewerClose.evaluate(element => element === document.activeElement), true);
+    await zoomBothWays(open);
+    await page.setViewportSize({ width: 640, height: 540 });
+    const details = open.getByRole("button", { name: "Details", exact: true });
+    await details.click();
+    const info = open.getByRole("complementary", { name: "Media details" });
+    await waitFor(info);
+    await hasBottomControls(open);
+    await fitsStage(open);
+    const detailsWidth = await mediaWidth(open);
+    await wheel(info, -120);
+    assert.equal(await mediaWidth(open), detailsWidth, "Wheel input over Details does not zoom");
+    await details.click();
+    await page.setViewportSize({ width: 1360, height: 850 });
     await open.getByRole("button", { name: "Add to favorites" }).click();
     await waitFor(open.getByRole("button", { name: "Remove from favorites" }));
     await page.keyboard.press("Escape");
     await waitFor(open, { state: "hidden" });
     assert.equal(await card("red.png").evaluate(node => node === document.activeElement), true);
-    await search.fill("silent.mp4");
-    await card("silent.mp4").click();
+    await search.fill("animated.gif");
+    await card("animated.gif").click();
+    const animated = modal("animated.gif");
+    await pixel(animated.getByRole("img", { name: "animated.gif" }));
+    await zoomBothWays(animated);
+    await page.keyboard.press("Escape");
+    await search.fill("");
+
+    const filter = page.getByRole("combobox", { name: "Media filter" });
+    await filter.selectOption("video");
+    await card("seek.mp4").click();
+    const loop = modal("seek.mp4");
+    await checkSeekControls(loop);
+    const loopBaseline = await mediaWidth(loop);
+    await zoomBothWays(loop);
+    await wheel(loop.locator(".viewer-stage"), -120);
+    assert.ok(await mediaWidth(loop) > loopBaseline + 1);
+    await loop.getByRole("button", { name: "Next", exact: true }).click();
     const video = modal("silent.mp4");
     const playback = await seek(video.locator("video"));
     assert.equal(playback.width, 160);
     assert.equal(playback.duration, 4);
     assert.ok(playback.position >= 1.4 && playback.position < 4);
+    const ordinaryWidth = await mediaWidth(video);
+    await wheel(video.locator(".viewer-stage"), -120);
+    assert.equal(await mediaWidth(video), ordinaryWidth, "Ordinary video retains its size");
+    await video.getByRole("button", { name: "Previous", exact: true }).click();
+    assert.equal(await mediaWidth(loop), loopBaseline, "Item changes reset zoom");
     await page.keyboard.press("Escape");
-    await search.fill("");
+    await filter.selectOption("all");
     await page.screenshot({ path: path.join(screenshots, "gallery.png") });
     steps.push("automatic recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
+    steps.push("bottom bar at standard and compact widths, still and animated image zoom, in-video ten-second seek, loop video zoom and reset");
 
     await card("Settings").click();
     const settings = modal("Settings");
+    assert.equal(await stretch().isChecked(), true);
+    await stretch().uncheck();
     await settings.getByText("License notices", { exact: true }).click();
     const notice = settings.getByRole("region", { name: "License notice text" });
     await waitFor(notice.filter({ hasText: "END OF TERMS AND CONDITIONS" }));
@@ -266,6 +404,18 @@ export async function smoke(target, archive) {
     await page.keyboard.press("Escape");
     await waitFor(settings, { state: "hidden" });
     steps.push("embedded license notices are readable offline from Settings");
+
+    await card("red.png").click();
+    await pixel(open.getByRole("img", { name: "red.png" }));
+    const native = await fitsStage(open);
+    assert.equal(native.width, 160);
+    assert.equal(native.height, 96);
+    await page.keyboard.press("Escape");
+    await card("oversized.png").click();
+    const large = modal("oversized.png");
+    await pixel(large.getByRole("img", { name: "oversized.png" }));
+    assert.ok((await fitsStage(large)).width < 1800, "An oversized image scales down with Stretch to fill off");
+    await page.keyboard.press("Escape");
 
     const before = await state();
     const former = before.assets.find(item => item.path.endsWith("/red.png"));
@@ -292,11 +442,7 @@ export async function smoke(target, archive) {
     await waitFor(card("remove.png"), { state: "hidden" });
     steps.push("transactional rollback on failed refresh and recovery on a later refresh");
 
-    await card("Open folder").click();
-    await waitFor(modal("Open folder"));
-    await modal("Open folder").getByRole("textbox", { name: "Folder path" }).fill(secondary);
-    await modal("Open folder").getByRole("button", { name: "Open", exact: true }).click();
-    await waitFor(modal("Open folder"), { state: "hidden" });
+    await openFolder(secondary);
     await waitFor(card("red.png"));
     assert.equal((await context.request.get(url.origin + formerPath)).status(), 404);
     assert.equal((await context.request.put(url.origin + "/api/gallery/" + before.generation + "/config", { data: { theme: "light" } })).status(), 409);
@@ -309,11 +455,27 @@ export async function smoke(target, archive) {
 
     await start();
     await waitFor(card("red.png"));
-    await page.getByRole("combobox", { name: "Media filter" }).selectOption("favorites");
+    assert.equal(await view.inputValue(), "grid", "A saved Grid preference survives reopening");
+    await card("Settings").click();
+    assert.equal(await stretch().isChecked(), false, "An unchecked preference survives reopening");
+    await stretch().check();
+    await page.keyboard.press("Escape");
+    await filter.selectOption("favorites");
     await waitFor(card("red.png"));
     await waitFor(card("added.png"), { state: "hidden" });
     await stop();
     steps.push("favorite persists after reopening the archive executable");
+    await start();
+    await waitFor(card("red.png"));
+    await card("Settings").click();
+    assert.equal(await stretch().isChecked(), true, "A checked preference survives reopening");
+    await page.keyboard.press("Escape");
+    await openFolder(loopFolder);
+    await card("seek.mp4").click();
+    await zoomBothWays(loop);
+    await page.keyboard.press("Escape");
+    await stop();
+    steps.push("native-size image opt-out, persisted view and sizing preferences, zoom with the loop directory as gallery root");
     for (const [file, hash] of originals) assert.equal(digest(await readFile(file)), hash, path.basename(file));
     assert.deepEqual(external, [], "Chromium product requests stay local");
     assert.deepEqual(observations, [], "Browser script errors");

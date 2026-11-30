@@ -14,6 +14,7 @@ export interface Config {
   theme: "system" | "light" | "dark";
   showNames: boolean;
   fit: "cover" | "contain";
+  stretchToFill: boolean;
 }
 
 export interface ScanStatus {

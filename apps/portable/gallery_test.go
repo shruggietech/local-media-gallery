@@ -64,16 +64,53 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.close()
+	if first.cfg.View != "tiled" || !first.cfg.StretchToFill {
+		t.Fatalf("fresh gallery defaults = %+v", first.cfg)
+	}
 	second, err := openGallery(folder, profile, "second")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer second.close()
-	if _, err := first.updateConfig([]byte(`{"theme":"dark"}`)); err != nil {
+	if _, err := first.updateConfig([]byte(`{"theme":"dark","stretchToFill":false}`)); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := second.updateConfig([]byte(`{"view":"list"}`))
-	if err != nil || cfg.View != "list" || cfg.Theme != "dark" {
+	if err != nil || cfg.View != "list" || cfg.Theme != "dark" || cfg.StretchToFill {
 		t.Fatalf("config = %+v, error = %v", cfg, err)
+	}
+	reopened, err := openGallery(folder, profile, "reopened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	if reopened.cfg.View != "list" || reopened.cfg.StretchToFill {
+		t.Fatalf("reopened gallery settings = %+v", reopened.cfg)
+	}
+}
+
+func TestLegacySettingsKeepSavedGridAndUseViewerDefault(t *testing.T) {
+	folder, profile := t.TempDir(), t.TempDir()
+	legacy, err := openGallery(folder, profile, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.db.Exec("INSERT INTO settings VALUES (1,?)", `{
+		"view":"grid","gridSize":220,"tileColumns":0,"listSize":56,
+		"sortKey":"name","sortDir":"asc","kind":"all","theme":"dark",
+		"showNames":true,"fit":"cover"
+	}`)
+	legacy.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := openGallery(folder, profile, "reopened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	if reopened.cfg.View != "grid" || reopened.cfg.Theme != "dark" || !reopened.cfg.ShowNames || !reopened.cfg.StretchToFill {
+		t.Fatalf("reopened legacy gallery settings = %+v", reopened.cfg)
 	}
 }
