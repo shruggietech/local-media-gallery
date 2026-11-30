@@ -16,7 +16,10 @@ const resolveWeb = createRequire(path.join(web, "package.json"));
 export const targets = {
   "windows-x64": { goos: "windows", goarch: "amd64", ext: "zip", binary: "LocalMediaGallery.exe" },
   "linux-x64": { goos: "linux", goarch: "amd64", ext: "tar.gz", binary: "LocalMediaGallery" },
-  "macos-arm64": { goos: "darwin", goarch: "arm64", ext: "tar.gz", binary: "LocalMediaGallery" },
+  "macos-arm64": {
+    goos: "darwin", goarch: "arm64", ext: "tar.gz",
+    binary: "LocalMediaGallery.app/Contents/MacOS/LocalMediaGallery",
+  },
 };
 
 export const hostTarget = { "win32-x64": "windows-x64", "linux-x64": "linux-x64", "darwin-arm64": "macos-arm64" }[process.platform + "-" + process.arch];
@@ -96,17 +99,26 @@ export async function build(selected) {
   for (const name of selected) {
     const target = targets[name];
     const packageDir = path.join(staging, name);
-    await mkdir(packageDir);
+    const executable = path.join(packageDir, target.binary);
+    await mkdir(path.dirname(executable), { recursive: true });
     const flags = "-s -w -X main.sourceRevision=" + revision + (target.goos === "windows" ? " -H=windowsgui" : "");
     process.stdout.write(command(go, ["build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,
-      "-o", path.join(packageDir, target.binary), "."], {
+      "-o", executable, "."], {
       cwd: staging, env: { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch },
     }));
+    if (target.goos === "darwin") {
+      const contents = path.dirname(path.dirname(executable));
+      const resources = path.join(contents, "Resources");
+      await mkdir(resources);
+      await copyFile(path.join(app, "macos-info.plist"), path.join(contents, "Info.plist"));
+      await copyFile(path.join(root, "brand", "kit", "icons", "apple", "macos", "AppIcon.icns"),
+        path.join(resources, "AppIcon.icns"));
+    }
     await copyFile(path.join(app, "README.md"), path.join(packageDir, "README.md"));
     for (const file of ["LICENSE", "NOTICE"]) await copyFile(path.join(root, file), path.join(packageDir, file));
     await copyFile(path.join(root, "brand", "kit", "LICENSE-BRAND.md"), path.join(packageDir, "LICENSE-BRAND.md"));
     await moduleNotices(staging, packageDir, { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch });
-    const binaryHash = digest(await readFile(path.join(packageDir, target.binary)));
+    const binaryHash = digest(await readFile(executable));
     await writeFile(path.join(packageDir, "BUILD.json"), JSON.stringify({
       revision, target: name, executable: target.binary, sha256: binaryHash,
     }, null, 2) + "\n", "utf8");

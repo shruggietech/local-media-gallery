@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -45,11 +46,24 @@ func main() {
 		if err != nil {
 			exit(err, *noOpen)
 		}
-		folder = filepath.Dir(exe)
+		folder = initialGalleryFolder(exe)
 	}
 	if err := run(folder, *noOpen); err != nil {
 		exit(err, *noOpen)
 	}
+}
+
+func initialGalleryFolder(executable string) string {
+	directory := filepath.Dir(executable)
+	if runtime.GOOS == "darwin" && filepath.Base(directory) == "MacOS" {
+		contents := filepath.Dir(directory)
+		bundle := filepath.Dir(contents)
+		if filepath.Base(contents) == "Contents" && filepath.Ext(bundle) == ".app" {
+			// Finder starts the executable inside the bundle. Browse beside the app.
+			return filepath.Dir(bundle)
+		}
+	}
+	return directory
 }
 
 func run(folder string, noOpen bool) error {

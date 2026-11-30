@@ -2,7 +2,7 @@ name: Portable candidate
 
 on:
   push:
-    branches: [codex/s039-portable-gallery]
+    branches: [codex/s042-portable-cross-platform]
 
 permissions:
   contents: read
@@ -49,17 +49,37 @@ jobs:
         run: node --input-type=module -e "import { preparePython } from './scripts/python-environment.mjs'; await preparePython(['Pillow']);"
       - run: go mod download
         working-directory: apps/portable
-      - if: runner.os == 'Linux'
-        run: npx playwright install --with-deps chromium
-      - if: runner.os != 'Linux'
-        run: npx playwright install chromium
-      - run: node apps/portable/qualify.mjs ${{ matrix.target }}
+      - name: Prepare isolated Ubuntu desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils scrot
+          if ! test -x /usr/bin/google-chrome; then npx playwright install chrome; fi
+          /usr/bin/google-chrome --version
+          echo "LMG_PORTABLE_TEST_BROWSER=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+      - name: Check macOS browser prerequisite
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+          if ! test -x "$chrome"; then npx playwright install chrome; fi
+          "$chrome" --version
+          echo "LMG_PORTABLE_TEST_BROWSER=$chrome" >> "$GITHUB_ENV"
+      - name: Build Windows archive
+        if: runner.os == 'Windows'
+        run: node apps/portable/build.mjs windows-x64
+      - name: Qualify portable archive and desktop launch
+        if: runner.os != 'Windows'
+        env:
+          GALLERY_ISOLATED_DESKTOP: '1'
+        run: node apps/portable/qualify.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: portable-${{ matrix.target }}-${{ github.sha }}
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: error
           path: |
             .local/portable/local-media-gallery-*
             .local/portable/evidence-*

@@ -1,0 +1,6 @@
+# S042 tasks
+
+- [ ] T001 Build a minimal macOS app and one documented archive for each target.
+- [ ] T002 Add hosted Ubuntu desktop and macOS Finder observations.
+- [ ] T003 Build and test the exact candidate on GitHub Actions.
+- [ ] T004 Read back the archives, hashes, host observations and timing.

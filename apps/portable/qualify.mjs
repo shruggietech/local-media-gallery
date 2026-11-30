@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { build, command, hostTarget, output } from "./build.mjs";
+import { app, build, command, hostTarget, output } from "./build.mjs";
 import { smoke } from "./smoke.mjs";
 
 const target = process.argv[2] || hostTarget;
@@ -25,7 +25,30 @@ try {
     process.stdout.write(command(process.execPath, ["scripts/check-docs.mjs"]));
   }
   const [archive] = await build([target]);
-  await smoke(target, archive);
+  const checks = [];
+  const hosted = process.env.GITHUB_ACTIONS === "true";
+  if (hosted && target === "macos-arm64") {
+    checks.push(() => command(process.execPath, [
+      path.join(app, "verify-macos-finder.mjs"), archive, path.join(output, "evidence-" + target),
+    ]));
+  }
+  checks.push(() => smoke(target, archive));
+  if (hosted && target === "linux-x64") {
+    checks.push(() => command("xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24",
+      process.execPath, path.join(app, "verify-linux-launch.mjs"), archive,
+    ]));
+  }
+  const failures = [];
+  for (const check of checks) {
+    try {
+      const result = await check();
+      if (result) process.stdout.write(result);
+    } catch (error) {
+      console.error(error);
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, "Portable qualification did not complete all checks");
 } finally {
   clearTimeout(hold);
   const seconds = Number(((performance.now() - started) / 1000).toFixed(3));

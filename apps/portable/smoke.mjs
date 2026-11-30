@@ -9,12 +9,12 @@ import { chromium } from "playwright";
 import { Resvg } from "@resvg/resvg-js";
 import { app, command, digest, hostTarget, output, root, targets } from "./build.mjs";
 
-const terminal = child => new Promise((resolve, reject) => {
+export const terminal = child => new Promise((resolve, reject) => {
   child.once("error", reject);
   child.once("close", (code, signal) => resolve({ code, signal }));
 });
 
-async function withDeadline(promise, milliseconds, description) {
+export async function withDeadline(promise, milliseconds, description) {
   let timeout;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
@@ -35,7 +35,7 @@ async function readyAddress(child) {
   throw new Error("The portable host did not report its loopback address.");
 }
 
-function image(hex) {
+export function image(hex) {
   return new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96"><rect width="160" height="96" fill="' +
     hex + '"/></svg>').render().asPng();
 }
@@ -52,7 +52,7 @@ async function readOnly(directory) {
   return () => chmod(directory, 0o755);
 }
 
-async function pixel(locator) {
+export async function pixel(locator) {
   return locator.evaluate(async img => {
     await img.decode();
     const canvas = document.createElement("canvas");
@@ -63,7 +63,7 @@ async function pixel(locator) {
   });
 }
 
-async function seek(locator) {
+export async function seek(locator) {
   return locator.evaluate(async video => {
     const listen = name => new Promise((resolve, reject) => {
       const limit = setTimeout(() => reject(new Error("Video " + name + " timed out")), 10000);
@@ -84,15 +84,9 @@ async function seek(locator) {
   });
 }
 
-export async function smoke(target, archive) {
-  assert.equal(target, hostTarget, "Smoke must run on the package target");
-  const scratch = await mkdtemp(path.join(output, "smoke-"));
-  const primary = path.join(scratch, "Extracted candidate");
-  const secondary = path.join(scratch, "Read only second gallery");
-  const profile = path.join(scratch, "Profile");
-  const screenshots = path.join(output, "evidence-" + target);
-  await mkdir(screenshots, { recursive: true });
-  await Promise.all([primary, secondary, profile].map(dir => mkdir(dir)));
+export async function extractPortable(target, archive, primary) {
+  assert.equal(target, hostTarget, "Archive verification must run on its target");
+  await mkdir(primary, { recursive: true });
   const archiveHash = digest(await readFile(archive));
   assert.equal((await readFile(archive + ".sha256", "utf8")).split(" ")[0], archiveHash);
   let archiveExtraction = "tar";
@@ -105,13 +99,25 @@ export async function smoke(target, archive) {
   } else {
     command("tar", ["-xf", archive, "-C", primary]);
   }
-  const executable = path.join(primary, targets[target].binary);
   const build = JSON.parse(await readFile(path.join(primary, "BUILD.json"), "utf8"));
   assert.equal(build.target, target);
-  assert.equal(build.executable, path.basename(executable));
+  assert.equal(build.executable, targets[target].binary);
+  const executable = path.join(primary, build.executable);
   assert.equal(digest(await readFile(executable)), build.sha256);
-  assert.equal(command(executable, ["--version"]).trim().split(" ").at(-1), build.revision);
   if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
+  return { executable, build, archiveHash, archiveExtraction };
+}
+
+export async function smoke(target, archive) {
+  const scratch = await mkdtemp(path.join(output, "smoke-"));
+  const primary = path.join(scratch, "Extracted candidate");
+  const secondary = path.join(scratch, "Read only second gallery");
+  const profile = path.join(scratch, "Profile");
+  const screenshots = path.join(output, "evidence-" + target);
+  await mkdir(screenshots, { recursive: true });
+  await Promise.all([secondary, profile].map(dir => mkdir(dir)));
+  const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, primary);
+  assert.equal(command(executable, ["--version"]).trim().split(" ").at(-1), build.revision);
 
   const nested = path.join(primary, "Nested space", "Café");
   await mkdir(nested, { recursive: true });
@@ -162,7 +168,7 @@ export async function smoke(target, archive) {
   const steps = [];
   try {
     await assert.rejects(writeFile(path.join(secondary, "write-probe"), "probe", { flag: "wx" }), /EACCES|EPERM|EROFS/);
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.LMG_PORTABLE_TEST_BROWSER });
     context = await browser.newContext({ viewport: { width: 1360, height: 850 }, reducedMotion: "reduce" });
     await context.route("**/*", route => {
       if (new URL(route.request().url()).origin === url.origin) return route.continue();
@@ -283,7 +289,9 @@ export async function smoke(target, archive) {
     assert.deepEqual(external, [], "Chromium product requests stay local");
     assert.deepEqual(observations, [], "Browser script errors");
     const result = { target, revision: build.revision, archive: path.basename(archive), archiveHash, executableHash: build.sha256,
-      checks: steps, archiveExtraction, browser: browser.version(), nonLoopbackRequests: external.length, originalsPreserved: true };
+      checks: steps, archiveExtraction, browser: browser.version(),
+      browserExecutable: process.env.LMG_PORTABLE_TEST_BROWSER ? path.basename(process.env.LMG_PORTABLE_TEST_BROWSER) : "Playwright Chromium",
+      nonLoopbackRequests: external.length, originalsPreserved: true };
     await writeFile(path.join(screenshots, "smoke.json"), JSON.stringify(result, null, 2) + "\n");
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {

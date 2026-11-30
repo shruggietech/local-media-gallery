@@ -10,6 +10,9 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
   host own shutdown, and remove the logo from the gallery toolbar.
 - Group portable gallery controls by task and use consistent hit targets.
   Keep folder navigation and viewer controls accessible in narrow windows.
+- Build one portable archive per platform, with a Finder app bundle on
+  Apple Silicon. Record Ubuntu desktop launch and unsigned macOS first-open
+  behavior in the hosted candidate checks.
 
 ## [0.3.0]
 
