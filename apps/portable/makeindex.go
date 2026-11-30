@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,7 +19,7 @@ type makeIndexDetails struct {
 	ExifTool         string `json:"exifTool,omitempty"`
 }
 
-func (g *gallery) makeIndexMetadata(id, version string) (*makeIndexDetails, error) {
+func (g *gallery) openMakeIndexSidecar(id, version string) (*os.File, error) {
 	media, item, _, err := g.media(id, version)
 	if err != nil {
 		return nil, err
@@ -29,16 +30,19 @@ func (g *gallery) makeIndexMetadata(id, version string) (*makeIndexDetails, erro
 	if err != nil {
 		return nil, nil
 	}
-	defer sidecar.Close()
 	if info.Size() > maxMakeIndexSidecarBytes {
+		sidecar.Close()
 		return nil, nil
 	}
+	return sidecar, nil
+}
 
+func readMakeIndexDetails(sidecar *os.File) *makeIndexDetails {
 	data, err := io.ReadAll(io.LimitReader(sidecar, maxMakeIndexSidecarBytes+1))
 	if err != nil || len(data) > maxMakeIndexSidecarBytes {
-		return nil, nil
+		return nil
 	}
-	return parseMakeIndexDetails(data), nil
+	return parseMakeIndexDetails(data)
 }
 
 type makeIndexObject map[string]json.RawMessage

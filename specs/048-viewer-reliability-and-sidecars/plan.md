@@ -5,7 +5,9 @@
 - Resolve the selected asset in the existing authenticated gallery API. A
   request carries the gallery generation and media ID and revision. The host
   derives the companion filename from the indexed relative path and uses
-  the confined gallery root to open it read-only.
+  the confined gallery root to open it read-only. Release the active-gallery
+  lock after opening the descriptor so reading or serving Details cannot
+  delay a gallery change.
 - Validate the legacy MakeIndex record against the pinned file family before
   extracting the two fields. Return the complete matching ExifTool entries
   as formatted JSON text so browser conversion cannot round large numbers.

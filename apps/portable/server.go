@@ -199,18 +199,7 @@ func (s *server) routes() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	mux.HandleFunc("GET /api/gallery/{gallery}/metadata/{id}/{revision}", s.galleryRoute(func(w http.ResponseWriter, r *http.Request, g *gallery) {
-		details, err := g.makeIndexMetadata(r.PathValue("id"), r.PathValue("revision"))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		if details == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		writeJSON(w, http.StatusOK, details)
-	}))
+	mux.HandleFunc("GET /api/gallery/{gallery}/metadata/{id}/{revision}", s.serveMakeIndexDetails)
 	mux.HandleFunc("GET /media/{gallery}/{id}/{revision}", s.serveMedia)
 	mux.HandleFunc("POST /api/ping", func(w http.ResponseWriter, r *http.Request) {
 		s.lastPing.Store(time.Now().UnixNano())
@@ -264,6 +253,33 @@ func (s *server) galleryRoute(f func(http.ResponseWriter, *http.Request, *galler
 		}
 		f(w, r, g)
 	}
+}
+
+func (s *server) serveMakeIndexDetails(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	g := s.active
+	if g == nil || g.generation != r.PathValue("gallery") {
+		s.mu.RUnlock()
+		failure(w, http.StatusConflict, errStale)
+		return
+	}
+	sidecar, err := g.openMakeIndexSidecar(r.PathValue("id"), r.PathValue("revision"))
+	s.mu.RUnlock()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if sidecar == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	defer sidecar.Close()
+	details := readMakeIndexDetails(sidecar)
+	if details == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, details)
 }
 
 func (s *server) serveMedia(w http.ResponseWriter, r *http.Request) {

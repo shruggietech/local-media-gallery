@@ -103,6 +103,16 @@ func TestMakeIndexDetailsRequireAValidFileSidecar(t *testing.T) {
 	}
 }
 
+type makeIndexResponseRecorder struct {
+	*httptest.ResponseRecorder
+	checkLock func()
+}
+
+func (r *makeIndexResponseRecorder) Write(body []byte) (int, error) {
+	r.checkLock()
+	return r.ResponseRecorder.Write(body)
+}
+
 func TestMakeIndexRouteRequiresSessionAndCurrentMedia(t *testing.T) {
 	g, item := stocked(t)
 	sidecar := filepath.Join(g.path, "sample.png_meta.json")
@@ -116,7 +126,16 @@ func TestMakeIndexRouteRequiresSessionAndCurrentMedia(t *testing.T) {
 			request.AddCookie(&http.Cookie{Name: "lmg_portable_8000", Value: s.token})
 		}
 		response := httptest.NewRecorder()
-		routes.ServeHTTP(response, request)
+		routes.ServeHTTP(&makeIndexResponseRecorder{
+			ResponseRecorder: response,
+			checkLock: func() {
+				if !s.mu.TryLock() {
+					t.Error("metadata response write holds the gallery lock")
+					return
+				}
+				s.mu.Unlock()
+			},
+		}, request)
 		return response
 	}
 	if response := call(g.generation, item.ID, item.Revision, true); response.Code != http.StatusNoContent {
@@ -177,8 +196,12 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if details, err := g.makeIndexMetadata(item.ID, item.Revision); details != nil || err != nil {
-			t.Fatalf("oversized sidecar details = %+v, err = %v", details, err)
+		sidecar, err := g.openMakeIndexSidecar(item.ID, item.Revision)
+		if sidecar != nil {
+			sidecar.Close()
+		}
+		if sidecar != nil || err != nil {
+			t.Fatalf("oversized sidecar opened = %v, err = %v", sidecar != nil, err)
 		}
 	})
 	t.Run("linked", func(t *testing.T) {
@@ -193,8 +216,12 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		if details, err := g.makeIndexMetadata(item.ID, item.Revision); details != nil || err != nil {
-			t.Fatalf("linked sidecar details = %+v, err = %v", details, err)
+		sidecar, err := g.openMakeIndexSidecar(item.ID, item.Revision)
+		if sidecar != nil {
+			sidecar.Close()
+		}
+		if sidecar != nil || err != nil {
+			t.Fatalf("linked sidecar opened = %v, err = %v", sidecar != nil, err)
 		}
 	})
 }
