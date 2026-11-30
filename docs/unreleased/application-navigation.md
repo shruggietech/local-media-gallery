@@ -1,6 +1,6 @@
 # Application navigation
 
-This contract describes unreleased source behavior. Published packages retain the interface documented for their own release.
+This historical development note describes the application navigation that shipped in v0.3.0. The [v0.3.0 guide](../v0.3.0/browsing-and-playback.md#application-navigation) covers that interface. See the [current portable viewer guide](../v0.4.0/browsing-and-playback.md) for v0.4.0.
 
 ## Gallery and menu
 

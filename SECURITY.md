@@ -2,18 +2,14 @@
 
 ## Reporting
 
-Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/shruggietech/local-media-gallery/security/advisories/new). If that route is unavailable, use a private contact route listed on the [ShruggieTech website](https://shruggie.tech/). Do not post credentials, private media or exploit details in public issues.
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/shruggietech/local-media-gallery/security/advisories/new). If that route is unavailable, use a private contact route listed on the [ShruggieTech website](https://shruggie.tech/).
 
-Include the affected version or commit, operating system, a minimal reproduction, impact and relevant dependency versions. Remove credentials and private content. Maintainers coordinate fixes and disclosure; this project does not promise a response-time SLA.
+Include the affected version or commit, operating system, browser version, impact, and a minimal reproduction. Keep credentials, session URLs, exploit details, and private media out of public issues. Maintainers coordinate fixes and disclosure.
 
 ## Supported versions
 
-Published products and their exact platform/edition scope are identified by the verified canonical [GitHub Releases](https://github.com/shruggietech/local-media-gallery/releases). Reports against published versions and the current default branch are welcome; include the exact downloaded version or source commit. The current v0.3.0 source candidate is unpublished until its matching release is observed. The v0.0.0 specification baseline is not an installable product.
+Current support covers the Windows x64 and Linux x64 portable builds of [v0.4.0](https://github.com/shruggietech/local-media-gallery/releases/tag/v0.4.0). macOS support has ended. Prior releases remain available as historical downloads with their own documentation. Reports are welcome when they identify the affected version or commit.
 
-Use the documentation matching the downloaded release for behavior, dependencies and compatibility limits. Publication and qualification records establish the observed scope of each release.
+## Media and session data
 
-## Data and dependencies
-
-The current application browses selected local media without rewriting originals. Native filesystem access, renderer isolation, settings persistence and failure handling are covered by the [current source security and reliability contract](https://github.com/shruggietech/local-media-gallery/blob/main/docs/v0.3.0/security-and-reliability.md). Requirements describe intended behavior; passing checks is not a claim that every contract or platform has been verified.
-
-Maintainer tooling verifies imported brand archives and records their source, hashes and publication status. Dependency and executable-artifact integrity checks establish provenance for the identified inputs; they do not replace vulnerability review or runtime testing.
+The gallery reads media in the selected folder and stores its index, preferences, and favorites in a private local profile. Its browser session communicates with a host on the same machine. Treat the launch URL as a private session credential. See the current [security and reliability guide](docs/v0.4.0/security-and-reliability.md) for local access and recovery behavior.

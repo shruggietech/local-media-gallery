@@ -1,6 +1,6 @@
 # Legacy Windows MSI maintenance recovery
 
-This source contract applies to the next candidate built with these changes. Published v0.2.2 and earlier assets remain unchanged and do not contain the new recovery patches.
+This historical development note describes the legacy installer recovery that shipped with v0.3.0. See the [v0.3.0 installation guide](../v0.3.0/installation-and-distribution.md#legacy-machine-msi-maintenance-recovery) for that workflow and the [current portable viewer guide](../v0.4.0/installation-and-distribution.md) for v0.4.0.
 
 ## Observed failure
 
@@ -20,7 +20,7 @@ Patch construction compares every exported native table and stream. It permits o
 
 Close running gallery processes before maintenance. Keep the matching original published MSI available for native source recovery if Windows Installer requests it. Choose the patch for the installed predecessor version; native target and ownership checks verify the choice.
 
-1. Obtain the qualified Full candidate and administratively extract it into a dedicated folder. This extracts files without registering the candidate application:
+1. Obtain the v0.3.0 Full package and administratively extract it into a dedicated folder. This extracts files without registering the candidate application:
 
    ```powershell
    msiexec.exe /a "C:\Downloads\Full.msi" /qn TARGETDIR="C:\LMG-Recovery"
@@ -42,4 +42,4 @@ Completed maintenance retains independent gallery media, sidecars, foreign files
 
 Qualification reproduces the original failure before repair, checks affected versions separately, exercises retained-input and changed-owned-file refusals, interrupts the actual coordinating client during a native patch, recovers to the current payload, restores the predecessor and subsequently removes it ordinarily. Private state, independent files, native registration, PATH, shortcut and runtime observations are retained with native logs and terminal receipts. Historical diagnostic artifacts do not qualify a changed candidate.
 
-No installer or native GUI test runs on the active developer workstation. The existing qualification elections, advisory target, hard deadline and finalization reserve remain authoritative. Candidate verification and a merged source change do not announce a published release.
+No installer or native GUI test runs on the active developer workstation. This describes the historical installer qualification. See the v0.4.0 guide for current release verification.
