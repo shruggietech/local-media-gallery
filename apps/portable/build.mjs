@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { productVersion } from "../../scripts/product-version.mjs";
@@ -137,17 +137,6 @@ export async function build(selected) {
     const manifest = {
       version: productVersion, revision, target: name, executable: target.binary, sha256: binaryHash,
     };
-    if (target.ext !== "zip") {
-      await copyFile(path.join(app, "README.md"), path.join(packageDir, "README.md"));
-      for (const file of ["LICENSE", "NOTICE"]) await copyFile(path.join(root, file), path.join(packageDir, file));
-      await copyFile(path.join(root, "brand", "kit", "LICENSE-BRAND.md"), path.join(packageDir, "LICENSE-BRAND.md"));
-      for (const [file, bytes] of notices) {
-        const destination = path.join(packageDir, "Third-party", file);
-        await mkdir(path.dirname(destination), { recursive: true });
-        await writeFile(destination, bytes);
-      }
-      await writeFile(path.join(packageDir, "BUILD.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
-    }
     const archive = "local-media-gallery-" + name + "-" + sha.slice(0, 12) + (dirty ? "-dirty" : "") + "." + target.ext;
     const archivePath = path.join(output, archive);
     if (target.ext === "zip") {
@@ -157,14 +146,13 @@ export async function build(selected) {
       // Windows staging does not preserve the executable mode required on Unix.
       command(process.env.LMG_PORTABLE_PYTHON || "python.exe", [path.join(app, "pack-unix.py"), packageDir, archivePath, target.binary]);
     } else {
-      command("tar", ["-czf", archivePath, "-C", packageDir, "."]);
+      await chmod(executable, 0o755);
+      command("tar", ["--format=ustar", "-czf", archivePath, "-C", packageDir, target.binary]);
     }
     const archiveHash = digest(await readFile(archivePath));
     await writeFile(archivePath + ".sha256", archiveHash + "  " + archive + "\n", "utf8");
-    if (target.ext === "zip") {
-      const evidence = { ...manifest, archive, archiveHash };
-      await writeFile(path.join(output, "evidence-windows-x64-build.json"), JSON.stringify(evidence, null, 2) + "\n", "utf8");
-    }
+    const evidence = { ...manifest, archive, archiveHash };
+    await writeFile(path.join(output, "evidence-" + name + "-build.json"), JSON.stringify(evidence, null, 2) + "\n", "utf8");
     console.log(archivePath);
     archives.push(archivePath);
   }

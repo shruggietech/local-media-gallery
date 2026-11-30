@@ -8,7 +8,7 @@ Include the affected version or commit, operating system, browser version, impac
 
 ## Supported versions
 
-Current support covers the Windows x64 and Linux x64 portable builds of [v0.4.1](https://github.com/shruggietech/local-media-gallery/releases/tag/v0.4.1). macOS support has ended. Prior releases remain available as historical downloads with their own documentation. Reports are welcome when they identify the affected version or commit.
+Current support covers the Windows x64 and Linux x64 portable builds of the [latest release](https://github.com/shruggietech/local-media-gallery/releases/latest). macOS support has ended. Prior releases remain available as historical downloads with their own documentation. Reports are welcome when they identify the affected version or commit.
 
 ## Media and session data
 

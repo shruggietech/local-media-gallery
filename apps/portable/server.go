@@ -39,7 +39,7 @@ type state struct {
 	Assets     []asset   `json:"assets,omitempty"`
 }
 
-func (s *server) changeGallery(path, expected string) error {
+func (s *server) changeGallery(path, expected string, preferMediaDirs bool) error {
 	s.switchMu.Lock()
 	defer s.switchMu.Unlock()
 	s.mu.RLock()
@@ -48,7 +48,7 @@ func (s *server) changeGallery(path, expected string) error {
 	if old != nil && expected != old.generation {
 		return errStale
 	}
-	next, err := openGallery(path, s.stateDir, rand.Text())
+	next, err := openGallery(path, s.stateDir, rand.Text(), preferMediaDirs)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (s *server) routes() http.Handler {
 			failure(w, http.StatusBadRequest, errors.New("choose a folder"))
 			return
 		}
-		if err := s.changeGallery(request.Path, request.Generation); err != nil {
+		if err := s.changeGallery(request.Path, request.Generation, false); err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, errStale) {
 				code = http.StatusConflict

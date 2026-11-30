@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { readLinuxExecutable } from '../apps/portable/linux-archive.mjs';
 import { GitHubReleaseClient } from './github-release.mjs';
 import { productVersion, validateProductVersion } from './product-version.mjs';
 import { releaseHash, releaseDigest, canonical, validateRelease, parseReleaseRecord, artifactUrl } from './release-record.mjs';
@@ -20,16 +21,13 @@ const tag = 'v' + productVersion;
 const input = path.resolve('.local/release-input');
 const output = path.resolve('.local/portable-publication');
 const targets = [
-  { target: 'windows-x64', platform: 'windows', format: 'zip', executable: 'LocalMediaGallery.exe', reader: 'unzip' },
-  { target: 'linux-x64', platform: 'linux', format: 'tar.gz', executable: 'LocalMediaGallery', reader: 'tar' },
+  { target: 'windows-x64', platform: 'windows', format: 'zip', executable: 'LocalMediaGallery.exe' },
+  { target: 'linux-x64', platform: 'linux', format: 'tar.gz', executable: 'LocalMediaGallery' },
 ];
 const run = promisify(execFile);
 const runCommand = (file, args) => run(file, args, { encoding: 'buffer', windowsHide: true, timeout: 30000, maxBuffer: 64 * 1024 * 1024 });
 const jsonFile = async file => JSON.parse(await readFile(file, 'utf8'));
 const description = process.env.RELEASE_HIGHLIGHTS?.trim();
-const entry = (target, archive, filename) => target.reader === 'unzip'
-  ? runCommand('unzip', ['-p', archive, filename])
-  : runCommand('tar', ['-xOf', archive, './' + filename]);
 
 function asset(name, bytes, details) {
   return { name, bytes: String(bytes.length), sha256: releaseHash(bytes), url: artifactUrl(repository, productVersion, name), ...details };
@@ -44,16 +42,15 @@ async function qualifiedPackage(target) {
   const bytes = await readFile(archive);
   const hash = releaseHash(bytes);
   assert.equal(await readFile(archive + '.sha256', 'utf8'), hash + '  ' + filename + '\n', 'Worker archive checksum differs');
-  const read = async name => (await entry(target, archive, name)).stdout;
-  let metadata;
+  const build = await jsonFile(path.join(directory, 'evidence-' + target.target + '-build.json'));
+  const { archive: builtArchive, archiveHash, ...metadata } = build;
+  assert.equal(builtArchive, filename);
+  assert.equal(archiveHash, hash);
+  let executable;
   if (target.platform === 'windows') {
     const { stdout } = await runCommand('unzip', ['-Z1', archive]);
     assert.equal(stdout.toString('utf8'), target.executable + '\n', 'Windows ZIP must contain only the executable at its root');
-    const build = await jsonFile(path.join(directory, 'evidence-' + target.target + '-build.json'));
-    const { archive: builtArchive, archiveHash, ...identity } = build;
-    assert.equal(builtArchive, filename);
-    assert.equal(archiveHash, hash);
-    metadata = identity;
+    executable = (await runCommand('unzip', ['-p', archive, target.executable])).stdout;
     const evidence = await jsonFile(path.join(directory, 'evidence-' + target.target + '-package.json'));
     assert.deepEqual(evidence, {
       target: target.target, result: 'pass', archive: filename, archiveHash: hash,
@@ -61,11 +58,11 @@ async function qualifiedPackage(target) {
       executableHash: metadata.sha256, version: productVersion, revision,
     }, 'Windows extraction and compiled identity evidence differ');
   } else {
-    metadata = JSON.parse((await read('BUILD.json')).toString('utf8'));
+    executable = readLinuxExecutable(bytes, target.executable);
   }
   assert.deepEqual(metadata, {
     version: productVersion, revision, target: target.target, executable: target.executable,
-    sha256: releaseHash(await read(target.executable)),
+    sha256: releaseHash(executable),
   }, 'Archive executable and trusted build identity differ');
   const timing = await jsonFile(path.join(directory, 'evidence-' + target.target + '-timing.json'));
   assert.ok(timing.qualificationSeconds > 0 && timing.qualificationSeconds < timing.hardLimitSeconds - timing.reserveSeconds);

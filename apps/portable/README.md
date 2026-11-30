@@ -8,11 +8,13 @@ display or play.
 | Release target | Launch |
 | --- | --- |
 | Windows x64 | In File Explorer, use **Extract All** on the ZIP. It contains one file. Double-click **LocalMediaGallery.exe**. Windows may show a trust prompt for an unsigned executable. |
-| Linux x64 | Extract the tar.gz, then run `./LocalMediaGallery` from the extracted folder in a desktop session. A supported browser must be on the executable search path. |
+| Linux x64 | Extract the tar.gz and run its only file, `./LocalMediaGallery`, in a desktop session. A supported browser must be on the executable search path. |
 
-Place the executable alongside the media, or choose **Open folder**
-in the toolbar. **Folder path** accepts a path directly if the native picker
-is unavailable.
+Place the executable alongside the media. Automatic launch prioritizes the
+[recognized media subfolders](../../docs/v0.4.2/gallery-lifecycle.md#open-a-folder).
+If none are present, it scans the executable directory. Choose **Open folder**
+in the toolbar to scan an entire folder. **Folder path** accepts a path directly
+if the native picker is unavailable.
 
 Use grid, tiled, or list view. Search file and folder names, choose a subtree,
 or filter for photos, videos, or favorites. Open an item to view it, use the
@@ -25,9 +27,10 @@ rediscover it on another computer. Select **Settings → Quit Local Media
 Gallery** to stop the local host. Closing the app window also allows the
 host to stop after sustained inactivity.
 
-Read or save license notices from **Settings**. The Linux archive's
-`BUILD.json` identifies the app version, source revision and executable
-digest. The release's `SHA256SUMS.txt` file covers each portable archive.
+Read or save license notices from **Settings**. The release's
+`SHA256SUMS.txt` file covers each portable archive. The build records the
+version, source revision and digests in `evidence-<target>-build.json`
+beside the archive.
 
 ## Maintainer commands
 
