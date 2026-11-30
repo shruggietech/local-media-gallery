@@ -13,6 +13,9 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 - Animated thumbnails play automatically while at least half visible. Below
   that point they return to their first frame. Settings offers an optional
   **Animate thumbnails on hover only** preference.
+- Settings opens on the toolbar side and fits narrow windows.
+- Advanced ExifTool JSON uses smaller monospace text and syntax highlighting.
+  Long lines scroll horizontally within the JSON block.
 
 ## [0.4.3]
 
