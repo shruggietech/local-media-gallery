@@ -10,6 +10,9 @@ class AcquisitionFailure extends Error {
 }
 const labelText=value=>String(value??'Download').replace(/https?:\/\/[^\s]+/g,address=>{try{return new URL(address).origin;}catch{return '[invalid origin]';}}).replace(/[\r\n\u0000-\u001f]/g,' ').slice(0,160);
 export class DownloadValidationError extends AcquisitionFailure {constructor(message){super(labelText(message),{kind:'validation'});}}
+export class DownloadDeadlineError extends Error {
+ constructor(message,deadline){super(message);this.deadline=deadline;}
+}
 const diagnosticCodes=new Set([...temporaryCodes,'CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID','DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','SELF_SIGNED_CERT_IN_CHAIN','ERR_INVALID_URL','ERR_INVALID_ARG_TYPE','ERR_INVALID_ARG_VALUE','ERR_ASSERTION','UND_ERR_INVALID_ARG','UND_ERR_HEADERS_OVERFLOW','UND_ERR_RES_EXCEEDED_MAX_SIZE']);
 function codesOf(error,depth=0){if(!error||depth>=8)return [];if(diagnosticCodes.has(error.code))return [error.code];if(error instanceof AggregateError)return error.errors.slice(0,8).flatMap(e=>codesOf(e,depth+1));return codesOf(error.cause,depth+1);}
 function transient(error,depth=0){
@@ -25,8 +28,10 @@ function safeFailure(error){
  if(['AbortError','TimeoutError'].includes(error?.name))return {kind:'timeout',message:error.name};
  return {kind:'validation',message:error?.name==='SyntaxError'?'Invalid content':'Acquisition operation failed'};
 }
-function terminal(label,history,started,now,name='Error',reason){
- const last=history.at(-1);const error=Error(label+': '+(reason??last?.message??'Acquisition failed')+' after '+history.length+' attempt(s) in '+Math.max(0,now()-started)+'ms');
+function terminal(label,history,started,now,name='Error',reason,deadline){
+ const last=history.at(-1);
+ const message=label+': '+(reason??last?.message??'Acquisition failed')+' after '+history.length+' attempt(s) in '+Math.max(0,now()-started)+'ms';
+ const error=deadline===undefined?Error(message):new DownloadDeadlineError(message,deadline);
  error.name=name;error.attempts=history.length;error.elapsedMs=Math.max(0,now()-started);error.failures=history;
  if(last?.status)error.status=last.status;return error;
 }
@@ -43,9 +48,10 @@ export async function withDownloadRetries(operation,{label='Download',timeoutMs=
  for(const [name,value]of Object.entries({timeoutMs,attemptTimeoutMs,attempts,maxDelayMs}))assert.ok(Number.isSafeInteger(value)&&value>0,'Invalid acquisition '+name);
  assert.ok(attempts<=4,'Acquisition attempt bound');assert.ok(Number.isSafeInteger(baseDelayMs)&&baseDelayMs>=0,'Invalid acquisition delay');assert.ok(deadline===Infinity||Number.isFinite(deadline),'Invalid acquisition deadline');
  const started=now(),end=Math.min(started+timeoutMs,deadline),history=[],safeLabel=labelText(label);
+ const deadlineError=()=>terminal(safeLabel,history,started,now,'TimeoutError','Acquisition deadline reached',end);
  for(let attempt=1;attempt<=attempts;attempt++){
   if(signal?.aborted)throw terminal(safeLabel,history,started,now,'AbortError','Acquisition cancelled');
-  const remaining=end-now();if(remaining<=0)throw terminal(safeLabel,history,started,now,'TimeoutError','Acquisition deadline reached');
+  const remaining=end-now();if(remaining<=0)throw deadlineError();
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(new DOMException('Acquisition attempt timed out','TimeoutError')),Math.max(1,Math.min(attemptTimeoutMs,remaining)));
   const current=signal?AbortSignal.any([signal,controller.signal]):controller.signal;let failure;
   try{const result=await operation(current,attempt);current.throwIfAborted();if(now()>=end)throw new DOMException('Acquisition deadline reached','TimeoutError');return result;}
@@ -53,8 +59,9 @@ export async function withDownloadRetries(operation,{label='Download',timeoutMs=
   finally{clearTimeout(timer);}
   const observation=safeFailure(failure);history.push({attempt,...observation,elapsedMs:Math.max(0,now()-started)});
   if(signal?.aborted)throw terminal(safeLabel,history,started,now,'AbortError','Acquisition cancelled');
-  if(now()>=end)throw terminal(safeLabel,history,started,now,'TimeoutError','Acquisition deadline reached');
   const timedOut=controller.signal.aborted&&controller.signal.reason?.name==='TimeoutError';
+  // The attempt timer can fire before the wall clock reaches its deadline.
+  if(now()>=end||(remaining<=attemptTimeoutMs&&timedOut&&observation.kind==='timeout'))throw deadlineError();
   if(attempt===attempts||!(timedOut||transient(failure))||!retryAllowed())throw terminal(safeLabel,history,started,now,['AbortError','TimeoutError'].includes(failure?.name)?failure.name:'Error');
   const requested=retryAfter(failure?.retryAfter,now()),backoff=Math.min(maxDelayMs,baseDelayMs*2**(attempt-1));
   const wait=requested===null?backoff:Math.max(backoff,requested);
