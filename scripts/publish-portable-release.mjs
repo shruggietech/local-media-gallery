@@ -239,10 +239,15 @@ async function publish() {
   const releaseJson = Buffer.from(canonical(record) + '\n');
   await upload({ record: asset('release.json', releaseJson, {}), bytes: releaseJson }, { canonical: true });
   const selected = await client.latest();
-  assert.equal(selected?.id ?? null, latest?.id ?? null, 'Latest release changed during publication');
+  const alreadySelected = selected?.id === release.id;
+  if (alreadySelected) {
+    assert.equal(selected.tag_name, tag);
+  } else {
+    assert.equal(selected?.id ?? null, latest?.id ?? null, 'Latest release changed during publication');
+  }
   await assertCurrentMain();
-  await client.editRelease(release.id, { make_latest: 'true' });
-  const promoted = await client.observe(async () => {
+  if (!alreadySelected) await client.editRelease(release.id, { make_latest: 'true' });
+  const promoted = alreadySelected ? selected : await client.observe(async () => {
     const current = await client.latest();
     return current?.id === release.id ? current : undefined;
   }, 'Latest selection not observed');
