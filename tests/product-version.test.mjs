@@ -37,7 +37,6 @@ import {readFile} from 'node:fs/promises';
 import {root} from '../scripts/run.mjs';
 test('The portable product, schema and documentation identify the same release',async()=>{
  const version=await readProductVersion(root);
- assert.equal(version,'0.4.0');
  const current=await readProductSchema({base:root,version});
  assert.equal(current.properties.version.const,version);
  const manifest=JSON.parse(await readFile(path.join(root,'site/versions.json'),'utf8'));

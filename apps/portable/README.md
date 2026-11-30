@@ -7,7 +7,7 @@ display or play.
 
 | Release target | Launch |
 | --- | --- |
-| Windows x64 | In File Explorer, use **Extract All** on the ZIP and double-click **LocalMediaGallery.exe**. Windows may show a trust prompt for an unsigned executable. |
+| Windows x64 | In File Explorer, use **Extract All** on the ZIP. It contains one file. Double-click **LocalMediaGallery.exe**. Windows may show a trust prompt for an unsigned executable. |
 | Linux x64 | Extract the tar.gz, then run `./LocalMediaGallery` from the extracted folder in a desktop session. A supported browser must be on the executable search path. |
 
 Place the executable alongside the media, or choose **Open folder**
@@ -25,8 +25,9 @@ rediscover it on another computer. Select **Settings → Quit Local Media
 Gallery** to stop the local host. Closing the app window also allows the
 host to stop after sustained inactivity.
 
+Read or save license notices from **Settings**. The Linux archive's
 `BUILD.json` identifies the app version, source revision and executable
-digest. The release's `SHA256SUMS` file covers each portable archive.
+digest. The release's `SHA256SUMS.txt` file covers each portable archive.
 
 ## Maintainer commands
 

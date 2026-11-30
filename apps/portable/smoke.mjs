@@ -91,22 +91,31 @@ export async function extractPortable(target, archive, primary) {
   const archiveHash = digest(await readFile(archive));
   assert.equal((await readFile(archive + ".sha256", "utf8")).split(" ")[0], archiveHash);
   let archiveExtraction = "tar";
+  let build;
   if (target === "windows-x64") {
+    const expectedEntry = targets[target].binary;
+    assert.equal(command("tar", ["-tf", archive]).replace(/\r?\n$/, ""), expectedEntry,
+      "The Windows ZIP must contain only the executable at its root");
     const extract = await readFile(path.join(app, "extract-windows-zip.ps1"), "utf8");
     archiveExtraction = command("powershell.exe", ["-NoProfile", "-NonInteractive", "-Sta", "-Command", extract], {
       env: { ...process.env, LMG_PORTABLE_ZIP: archive, LMG_PORTABLE_ZIP_DESTINATION: primary },
       timeout: 30000,
     }).trim();
+    assert.deepEqual(await readdir(primary), [expectedEntry], "Windows extraction must produce only the executable");
+    build = JSON.parse(await readFile(path.join(path.dirname(archive), "evidence-" + target + "-build.json"), "utf8"));
+    assert.equal(build.archive, path.basename(archive));
+    assert.equal(build.archiveHash, archiveHash);
   } else {
     command("tar", ["-xf", archive, "-C", primary]);
+    build = JSON.parse(await readFile(path.join(primary, "BUILD.json"), "utf8"));
   }
-  const build = JSON.parse(await readFile(path.join(primary, "BUILD.json"), "utf8"));
   assert.equal(build.target, target);
   assert.equal(build.executable, targets[target].binary);
   assert.equal(build.version, productVersion);
   const executable = path.join(primary, build.executable);
   assert.equal(digest(await readFile(executable)), build.sha256);
   if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
+  assert.equal(command(executable, ["--version"]).trim(), `Local Media Gallery ${build.version} ${build.revision}`);
   return { executable, build, archiveHash, archiveExtraction };
 }
 
@@ -119,7 +128,6 @@ export async function smoke(target, archive) {
   await mkdir(screenshots, { recursive: true });
   await Promise.all([secondary, profile].map(dir => mkdir(dir)));
   const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, primary);
-  assert.equal(command(executable, ["--version"]).trim(), `Local Media Gallery ${build.version} ${build.revision}`);
 
   const nested = path.join(primary, "Nested space", "Café");
   await mkdir(nested, { recursive: true });
@@ -239,6 +247,25 @@ export async function smoke(target, archive) {
     await search.fill("");
     await page.screenshot({ path: path.join(screenshots, "gallery.png") });
     steps.push("automatic recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
+
+    await card("Settings").click();
+    const settings = modal("Settings");
+    await settings.getByText("License notices", { exact: true }).click();
+    const notice = settings.getByRole("region", { name: "License notice text" });
+    await waitFor(notice.filter({ hasText: "END OF TERMS AND CONDITIONS" }));
+    const saveNotice = settings.getByRole("link", { name: "Save notices", exact: true });
+    assert.equal(await saveNotice.getAttribute("href"), "/licenses.txt");
+    assert.equal(await saveNotice.getAttribute("download"), "LocalMediaGallery-Licenses.txt");
+    const noticeResponse = await context.request.get(new URL("/licenses.txt", url).href);
+    assert.ok(noticeResponse.ok());
+    assert.match(noticeResponse.headers()["content-type"], /^text\/plain\b/);
+    const noticeText = await notice.textContent();
+    assert.equal(noticeText, await noticeResponse.text());
+    assert.ok(noticeText.includes((await readFile(path.join(root, "LICENSE"), "utf8")).trim()));
+    assert.match(noticeText, /Permission is hereby granted/);
+    await page.keyboard.press("Escape");
+    await waitFor(settings, { state: "hidden" });
+    steps.push("embedded license notices are readable offline from Settings");
 
     const before = await state();
     const former = before.assets.find(item => item.path.endsWith("/red.png"));
