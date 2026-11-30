@@ -124,10 +124,27 @@ async function capture(file, window) {
   };
 }
 
+async function captureGallery(file, window, windowTool) {
+  const until = Date.now() + 8000;
+  let screenshot;
+  do {
+    screenshot = await capture(file, window);
+    if (screenshot.code === 0 && screenshot.file) {
+      const text = probe(windowTool, [file]).stdout.replace(/\s+/g, " ");
+      if (/Open folder/i.test(text) && /Search media/i.test(text)) {
+        return { ...screenshot, renderedControls: ["Open folder", "Search media"] };
+      }
+    }
+    await delay(350);
+  } while (Date.now() < until);
+  return screenshot;
+}
+
 function disposition(observation) {
-  const { finder, host, browser, windows, gallery, gatekeeperLog, gatekeeperAlert } = observation;
+  const { finder, host, browser, windows, gallery, screenshot, gatekeeperLog, gatekeeperAlert } = observation;
   if (gatekeeperAlert) return "gatekeeper-block-observed";
-  if (browser && windows?.length && gallery?.viewerHtml && gallery?.besideBundle && gallery?.fixtureServed) {
+  if (browser && windows?.length && gallery?.viewerHtml && gallery?.besideBundle && gallery?.fixtureServed &&
+      screenshot.renderedControls) {
     return "gallery-window-observed";
   }
   if (host) return "process-started-window-or-gallery-unconfirmed";
@@ -161,7 +178,9 @@ async function observeCopy(archive, directory, tag, windowTool, evidence) {
   const observation = await inspectLaunch(folder, verified, windowTool);
   try {
     const screenshotPath = path.join(evidence, tag + ".png");
-    const screenshot = await capture(screenshotPath, observation.windows?.[0]);
+    const window = observation.windows?.[0];
+    const screenshot = window ? await captureGallery(screenshotPath, window, windowTool) : await capture(screenshotPath);
+    observation.screenshot = screenshot;
     if (modeled && screenshot.file && windowTool && !observation.windows?.length) {
       const text = probe(windowTool, [screenshotPath]).stdout.replace(/\s+/g, " ");
       const match = text.match(/Local\s*Media\s*Gallery.{0,20}(?:is damaged and can.t be opened|can.{0,2}t be opened because Apple cannot check)/i);
