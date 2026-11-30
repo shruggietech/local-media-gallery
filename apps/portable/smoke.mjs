@@ -180,21 +180,34 @@ async function checkRepeat(viewer, duration, repeats) {
   }, repeats);
   const media = await video.evaluate(element => ({ duration: element.duration, loop: element.loop }));
   assert.deepEqual(media, { duration, loop: repeats }, "Native repeat observes the duration and preference");
-  await video.evaluate(element => {
+  const nearEnd = duration - 1.5;
+  await video.evaluate((element, start) => {
     element.pause();
-    element.currentTime = element.duration - 0.5;
-  });
-  await page.waitForFunction(() => {
+    element.currentTime = start;
+  }, nearEnd);
+  await page.waitForFunction(start => {
     const element = document.querySelector("video.viewer-media");
-    return element && !element.seeking && element.currentTime >= element.duration - 0.6;
-  });
+    return element && !element.seeking && Math.abs(element.currentTime - start) < 0.15;
+  }, nearEnd);
   await video.evaluate(element => element.play());
   await page.waitForFunction(shouldRepeat => {
     const element = document.querySelector("video.viewer-media");
     return element && (shouldRepeat
       ? !element.paused && !element.ended && element.currentTime < 2
-      : element.paused && element.ended);
-  }, repeats);
+      : element.ended && Math.abs(element.currentTime - element.duration) < 0.15);
+  }, repeats, { timeout: 8000 }).catch(async cause => {
+    const state = await video.evaluate(element => ({
+      currentTime: element.currentTime,
+      duration: element.duration,
+      loop: element.loop,
+      paused: element.paused,
+      ended: element.ended,
+      seeking: element.seeking,
+      readyState: element.readyState,
+      error: element.error?.message,
+    }));
+    throw new Error(`Expected ${duration}s video to ${repeats ? "restart" : "finish"}: ${JSON.stringify(state)}`, { cause });
+  });
   await video.evaluate(element => element.pause());
 }
 
@@ -261,7 +274,7 @@ export async function smoke(target, archive) {
   await Promise.all([
     writeFile(red, asset.red), writeFile(blue, asset.blue), writeFile(removed, asset.other),
     writeFile(sidecar, sidecarText), copyFile(path.join(app, "fixtures", "silent.mp4"), clip),
-    // Generated locally from FFmpeg color (32x32 at 2 fps) and testsrc (two frames).
+    // Generated locally from FFmpeg color (32x32) and testsrc (two frames).
     copyFile(path.join(app, "fixtures", "threshold.mp4"), threshold),
     copyFile(path.join(app, "fixtures", "seek.mp4"), loopClip),
     copyFile(path.join(app, "fixtures", "animated.gif"), animation),
