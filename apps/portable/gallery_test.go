@@ -65,7 +65,8 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.close()
-	if first.cfg.View != "tiled" || !first.cfg.StretchToFill || !first.cfg.RepeatShortVideos {
+	if first.cfg.View != "tiled" || !first.cfg.StretchToFill || !first.cfg.RepeatShortVideos ||
+		!first.cfg.DisplayAnimatedImages {
 		t.Fatalf("fresh gallery defaults = %+v", first.cfg)
 	}
 	second, err := openGallery(folder, profile, "second", false)
@@ -73,11 +74,15 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.close()
-	if _, err := first.updateConfig([]byte(`{"theme":"dark","stretchToFill":false,"repeatShortVideos":false}`)); err != nil {
+	patch := []byte(`{
+		"theme":"dark","stretchToFill":false,"repeatShortVideos":false,"displayAnimatedImages":false
+	}`)
+	if _, err := first.updateConfig(patch); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := second.updateConfig([]byte(`{"view":"list"}`))
-	if err != nil || cfg.View != "list" || cfg.Theme != "dark" || cfg.StretchToFill || cfg.RepeatShortVideos {
+	if err != nil || cfg.View != "list" || cfg.Theme != "dark" ||
+		cfg.StretchToFill || cfg.RepeatShortVideos || cfg.DisplayAnimatedImages {
 		t.Fatalf("config = %+v, error = %v", cfg, err)
 	}
 	reopened, err := openGallery(folder, profile, "reopened", false)
@@ -85,7 +90,8 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.close()
-	if reopened.cfg.View != "list" || reopened.cfg.StretchToFill || reopened.cfg.RepeatShortVideos {
+	if reopened.cfg.View != "list" || reopened.cfg.StretchToFill || reopened.cfg.RepeatShortVideos ||
+		reopened.cfg.DisplayAnimatedImages {
 		t.Fatalf("reopened gallery settings = %+v", reopened.cfg)
 	}
 }
@@ -112,7 +118,8 @@ func TestLegacySettingsKeepSavedGridAndUseViewerDefault(t *testing.T) {
 	}
 	defer reopened.close()
 	cfg := reopened.cfg
-	if cfg.View != "grid" || cfg.Theme != "dark" || !cfg.ShowNames || !cfg.StretchToFill || !cfg.RepeatShortVideos {
+	if cfg.View != "grid" || cfg.Theme != "dark" || !cfg.ShowNames ||
+		!cfg.StretchToFill || !cfg.RepeatShortVideos || !cfg.DisplayAnimatedImages {
 		t.Fatalf("reopened legacy gallery settings = %+v", reopened.cfg)
 	}
 }

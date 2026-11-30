@@ -5,6 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { app, build, command, hostTarget, output } from "./build.mjs";
 import { extractPortable, smoke } from "./smoke.mjs";
+import { verifyPortableMedia } from "./verify-media.mjs";
 import { verifyWindowsStartup } from "./verify-windows-startup.mjs";
 
 const target = process.argv[2] || hostTarget;
@@ -48,6 +49,7 @@ try {
   } else {
     checks.push(() => smoke(target, archive));
   }
+  if (hosted) checks.push(() => verifyPortableMedia(target, archive));
   if (hosted && target === "linux-x64") {
     checks.push(() => command("xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24",
       process.execPath, path.join(app, "verify-linux-launch.mjs"), archive,

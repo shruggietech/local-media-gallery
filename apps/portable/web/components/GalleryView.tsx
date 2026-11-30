@@ -3,7 +3,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetKey } from "@/lib/api";
-import { usePreview } from "@/lib/thumbnail";
+import { useAnimatedThumbnail, usePreview } from "@/lib/thumbnail";
 import { buildLayout, LABEL_H } from "@/lib/layout";
 import { fmtDate, fmtDur, fmtSize } from "@/lib/format";
 import type { Asset, Config, MediaFacts } from "@/lib/types";
@@ -72,6 +72,7 @@ export default function GalleryView({ items, cfg, resetKey, onOpen, onToggleFav,
             y: layout.y[i],
             w: layout.w[i],
             h: layout.h[i],
+            displayAnimatedImages: cfg.displayAnimatedImages,
             onOpen,
             onToggleFav,
             onFacts,
@@ -93,13 +94,18 @@ interface ItemProps {
   y: number;
   w: number;
   h: number;
+  displayAnimatedImages: boolean;
   onOpen: (id: string) => void;
   onToggleFav: (a: Asset) => void;
   onFacts: (asset: Asset, facts: MediaFacts) => void;
 }
 
-function Preview({ a, fit, onFacts }: { a: Asset; fit: "cover" | "contain"; onFacts: ItemProps["onFacts"] }) {
-  const url = usePreview(a, onFacts);
+function Preview({ a, fit, onFacts, displayAnimatedImages }: {
+  a: Asset; fit: "cover" | "contain"; onFacts: ItemProps["onFacts"]; displayAnimatedImages: boolean;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const source = usePreview(a, onFacts, displayAnimatedImages);
+  const url = useAnimatedThumbnail(source, container);
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
@@ -110,7 +116,7 @@ function Preview({ a, fit, onFacts }: { a: Asset; fit: "cover" | "contain"; onFa
     setLoaded(!!im && im.complete && im.naturalWidth > 0);
   }, [url]);
   return (
-    <div className={"preview" + (loaded ? " is-loaded" : "")}>
+    <div ref={container} className={"preview" + (loaded ? " is-loaded" : "")}>
       {url && !broken ? (
         <img
           ref={ref}
@@ -147,7 +153,7 @@ const Tile = memo(function Tile(p: ItemProps & { fit: "cover" | "contain"; label
     >
       <button type="button" className="open-media" aria-label={a.name} onClick={open} />
       <div className="tile-media" style={{ height: h }}>
-        <Preview a={a} fit={p.fit} onFacts={p.onFacts} />
+        <Preview a={a} fit={p.fit} onFacts={p.onFacts} displayAnimatedImages={p.displayAnimatedImages} />
         {a.kind === 1 && (
           <span className="tile-badge">
             <Icon name="play" size={11} fill="currentColor" />
@@ -184,7 +190,7 @@ const ListRow = memo(function ListRow(p: ItemProps & { size: number }) {
     >
       <button type="button" className="open-media" aria-label={a.name} onClick={open} />
       <div className="list-thumb" style={{ width: size, height: size }}>
-        <Preview a={a} fit="cover" onFacts={p.onFacts} />
+        <Preview a={a} fit="cover" onFacts={p.onFacts} displayAnimatedImages={p.displayAnimatedImages} />
         {a.kind === 1 && (
           <span className="tile-badge tile-badge--sm">
             <Icon name="play" size={10} fill="currentColor" />
