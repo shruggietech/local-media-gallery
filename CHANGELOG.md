@@ -4,6 +4,15 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.2]
+
+### Changed
+
+- The Linux tarball extracts to one executable, `LocalMediaGallery`. Read or
+  save the embedded license notices from Settings.
+- Automatic launch scans the recognized media subfolders beside the
+  executable when present. If none are present, it scans the whole directory.
+  Open a folder explicitly to scan that folder and all its subfolders.
 - The viewer groups controls in a bottom bar and adds ten-second video seeks.
 - Videos shorter than 60 seconds repeat automatically. Turn off **Repeat
   videos under 60 seconds** in Settings to play them once.
@@ -11,6 +20,11 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
   fill** in Settings to keep small images at native size. Use the mouse wheel
   to zoom images and clips in `_loops`.
 - New galleries open in **Tiled** view. Saved view choices are preserved.
+
+### Release preparation
+
+- 2026-11-30: Record Linux build identity and archive digests in qualification
+  evidence. Verify the executable and tarball contents before publication.
 
 ## [0.4.1]
 

@@ -1,6 +1,6 @@
 {
   "name": "local-media-gallery",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Local Media Gallery repository maintenance tools",
   "license": "Apache-2.0",
