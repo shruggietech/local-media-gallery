@@ -199,6 +199,18 @@ func (s *server) routes() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	mux.HandleFunc("GET /api/gallery/{gallery}/metadata/{id}/{revision}", s.galleryRoute(func(w http.ResponseWriter, r *http.Request, g *gallery) {
+		details, err := g.makeIndexMetadata(r.PathValue("id"), r.PathValue("revision"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if details == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, details)
+	}))
 	mux.HandleFunc("GET /media/{gallery}/{id}/{revision}", s.serveMedia)
 	mux.HandleFunc("POST /api/ping", func(w http.ResponseWriter, r *http.Request) {
 		s.lastPing.Store(time.Now().UnixNano())

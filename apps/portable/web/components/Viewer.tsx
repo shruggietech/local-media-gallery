@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { IconButton } from "@brand/web/react/server";
-import { assetKey, mediaUrl } from "@/lib/api";
+import { api, assetKey, mediaUrl } from "@/lib/api";
+import type { SidecarDetails } from "@/lib/api";
 import { wrapDialogTab } from "@/lib/dialog";
 import { fmtDateTime, fmtDur, fmtSize } from "@/lib/format";
 import { usePreview } from "@/lib/thumbnail";
@@ -32,6 +33,34 @@ function initialMediaState(key: string) {
 
 function canSeekWithin(video: HTMLVideoElement) {
   return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
+}
+
+function MediaDetails({ asset }: { asset: Asset }) {
+  const [sidecar, setSidecar] = useState<SidecarDetails>();
+  const { generation, id, revision } = asset;
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.metadata({ generation, id, revision }, controller.signal).then(details => {
+      if (!controller.signal.aborted) setSidecar(details);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [generation, id, revision]);
+
+  return <>
+    <dl>
+      <dt>Path</dt><dd>{asset.path}</dd>
+      {sidecar && <><dt>Original filename</dt><dd>{sidecar.originalFilename}</dd></>}
+      <dt>Type</dt><dd>{asset.ext.toUpperCase()}</dd>
+      {asset.w > 0 && <><dt>Dimensions</dt><dd>{asset.w} × {asset.h}</dd></>}
+      {asset.kind === 1 && asset.dur > 0 && <><dt>Duration</dt><dd>{fmtDur(asset.dur)}</dd></>}
+      <dt>Size</dt><dd>{fmtSize(asset.size)}</dd>
+      <dt>Modified</dt><dd>{fmtDateTime(asset.mtime)}</dd>
+    </dl>
+    {sidecar?.exifTool && <details className="viewer-advanced">
+      <summary>Advanced</summary>
+      <pre>{sidecar.exifTool}</pre>
+    </details>}
+  </>;
 }
 
 export default function Viewer({
@@ -144,14 +173,7 @@ export default function Viewer({
             }} />}
       </div>
       <aside className="viewer-info" id="viewer-details" aria-label="Media details" tabIndex={0} hidden={!info}>
-        <dl>
-          <dt>Path</dt><dd>{asset.path}</dd>
-          <dt>Type</dt><dd>{asset.ext.toUpperCase()}</dd>
-          {asset.w > 0 && <><dt>Dimensions</dt><dd>{asset.w} × {asset.h}</dd></>}
-          {isVideo && asset.dur > 0 && <><dt>Duration</dt><dd>{fmtDur(asset.dur)}</dd></>}
-          <dt>Size</dt><dd>{fmtSize(asset.size)}</dd>
-          <dt>Modified</dt><dd>{fmtDateTime(asset.mtime)}</dd>
-        </dl>
+        {info && <MediaDetails key={key} asset={asset} />}
       </aside>
     </div>
     <footer className="viewer-controls">

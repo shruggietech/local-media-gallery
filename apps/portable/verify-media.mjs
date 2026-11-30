@@ -42,9 +42,43 @@ async function renderedColor(locator) {
   return "unexpected pixel (" + rgb.join(",") + ")";
 }
 
-async function checkImage(locator, label, expected) {
-  await locator.waitFor();
-  await locator.evaluate(img => img.decode());
+function imageState(locator) {
+  return locator.evaluateAll(([image]) => {
+    if (!image) return { present: false };
+    const kind = url => {
+      if (!url) return "none";
+      if (url.startsWith("blob:")) return "frozen";
+      if (url.startsWith(location.origin + "/media/")) return "live";
+      return "other";
+    };
+    const response = performance.getEntriesByName(image.currentSrc, "resource").at(-1);
+    return {
+      present: true,
+      currentSource: kind(image.currentSrc),
+      assignedSource: kind(image.src),
+      sourceMatches: image.currentSrc === image.src,
+      complete: image.complete,
+      dimensions: [image.naturalWidth, image.naturalHeight],
+      opacity: Number(getComputedStyle(image).opacity),
+      responseStatus: response?.responseStatus || undefined,
+    };
+  });
+}
+
+async function waitForImage(locator, source) {
+  const deadline = Date.now() + 10000;
+  do {
+    const state = await imageState(locator);
+    // A thumbnail can switch from its poster to the original as it gains a
+    // live slot. A visible img alone may still represent the replaced request.
+    if (state.currentSource === source && state.sourceMatches && state.complete && state.opacity === 1 &&
+        state.dimensions.every(dimension => dimension > 0)) return state;
+    await delay(50);
+  } while (Date.now() < deadline);
+  assert.fail("The expected " + source + " image source did not finish loading");
+}
+
+async function checkImagePixels(locator, label, expected) {
   const moving = expected.length > 1;
   const seen = new Set();
   const deadline = Date.now() + (moving ? 6000 : expected[0] === "red" ? 1300 : 0);
@@ -142,6 +176,7 @@ export async function verifyPortableMedia(target, archive) {
   await Promise.all([mkdir(gallery), mkdir(profile), mkdir(evidence, { recursive: true })]);
   const report = { target, result: "failed", checks: [], videos: [] };
   let browser, child, ended, page, address;
+  let phase = "setup";
   try {
     const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, primary);
     Object.assign(report, { revision: build.revision, archive: path.basename(archive), archiveHash, archiveExtraction, executableHash: build.sha256 });
@@ -163,7 +198,7 @@ export async function verifyPortableMedia(target, archive) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const card = name => page.getByRole("button", { name, exact: true });
-    const thumbnail = name => card(name).locator("xpath=..").locator(".preview.is-loaded img");
+    const thumbnail = name => card(name).locator("xpath=..").locator(".preview img");
     const viewer = name => page.getByRole("dialog", { name, exact: true });
     const closeViewer = name => viewer(name).getByRole("button", { name: "Close viewer", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -172,6 +207,15 @@ export async function verifyPortableMedia(target, archive) {
     const closeSettings = async () => {
       await page.keyboard.press("Escape");
       await settings.waitFor({ state: "hidden" });
+    };
+    const setAnimation = async enabled => {
+      await openSettings();
+      const [saved] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith("/config") && response.request().method() === "PUT"),
+        preference.setChecked(enabled),
+      ]);
+      assert.equal(saved.ok(), true, "The animation preference was saved");
+      await closeSettings();
     };
     const start = async () => {
       child = spawn(executable, ["--no-open", gallery], {
@@ -189,14 +233,33 @@ export async function verifyPortableMedia(target, archive) {
       await settings.getByRole("button", { name: "Quit Local Media Gallery", exact: true }).click();
       assert.deepEqual(await withDeadline(ended, 10000, "Media qualification host shutdown"), { code: 0, signal: null });
     };
-    const checkBothSurfaces = async (name, colors) => {
-      await checkImage(thumbnail(name), name + " gallery", colors);
+    const checkImage = async (name, surface, source, { colors, dimensions } = {}) => {
+      const locator = surface === "thumbnail" ? thumbnail(name) : viewer(name).getByRole("img", { name, exact: true });
+      const label = name + " " + surface;
+      try {
+        // Scroll the card itself. A large offscreen thumbnail may only gain a
+        // live source once its card intersects the viewport.
+        await (surface === "thumbnail" ? card(name) : locator).scrollIntoViewIfNeeded({ timeout: 10000 });
+        const state = await waitForImage(locator, source);
+        if (colors) await checkImagePixels(locator, label, colors);
+        if (dimensions) assert.deepEqual(state.dimensions, dimensions, label + " dimensions");
+      } catch (error) {
+        report.imageFailure = {
+          fixture: name, surface, expectedSource: source,
+          observed: await imageState(locator).catch(() => ({ observationUnavailable: true })),
+        };
+        throw new Error(label + " failed: " + String(error));
+      }
+    };
+    const checkBothSurfaces = async (name, colors, source = "live") => {
+      await checkImage(name, "thumbnail", source, { colors });
       await card(name).click();
-      await checkImage(viewer(name).getByRole("img", { name, exact: true }), name + " viewer", colors);
+      await checkImage(name, "viewer", source, { colors });
       await closeViewer(name);
     };
 
     await start();
+    phase = "video discovery and playback";
     const snapshot = await (await context.request.get(address.origin + "/api/state")).json();
     const kinds = Object.fromEntries(snapshot.assets.map(asset => [asset.path, asset.kind]));
     assert.deepEqual(kinds, Object.fromEntries(fixtures.map(name => [name, name.endsWith(".webm") ? 1 : 0])));
@@ -210,6 +273,7 @@ export async function verifyPortableMedia(target, archive) {
     await filter.selectOption("all");
     report.checks.push("VP8 and VP9 WebM discovery, MIME and byte ranges, decoded frames, playback and seeking");
 
+    phase = "default animation";
     await openSettings();
     assert.equal(await preference.isChecked(), true, "Animation is enabled by default");
     await closeSettings();
@@ -217,41 +281,35 @@ export async function verifyPortableMedia(target, archive) {
     for (const name of animated) await checkBothSurfaces(name, ["red", "blue"]);
     report.checks.push("Still WebP pixels and rendered frame changes in large WebP, GIF and APNG");
 
-    await openSettings();
-    const [saved] = await Promise.all([
-      page.waitForResponse(response => response.url().endsWith("/config") && response.request().method() === "PUT"),
-      preference.uncheck(),
-    ]);
-    assert.equal(saved.ok(), true, "The opt-out was saved");
-    await closeSettings();
+    phase = "animation disabled";
+    await setAnimation(false);
     await checkBothSurfaces(still, ["green"]);
-    for (const name of animated) await checkBothSurfaces(name, ["red"]);
+    for (const name of animated) await checkBothSurfaces(name, ["red"], "frozen");
     report.checks.push("Opt-out keeps the first animated frame on both surfaces and leaves still WebP unchanged");
 
-    const decodedSize = async img => {
-      await img.decode();
-      return [img.naturalWidth, img.naturalHeight];
-    };
-    assert.deepEqual(await thumbnail(wide).evaluate(decodedSize), [512, 1], "Frozen gallery preview remains bounded");
+    phase = "frozen frame dimensions";
+    await checkImage(wide, "thumbnail", "frozen", { dimensions: [512, 1] });
     await card(wide).click();
-    const wideImage = viewer(wide).getByRole("img", { name: wide, exact: true });
-    assert.deepEqual(await wideImage.evaluate(decodedSize), [8192, 16], "Frozen viewer preserves original frame dimensions");
+    await checkImage(wide, "viewer", "frozen", { dimensions: [8192, 16] });
     await closeViewer(wide);
     report.checks.push("Frozen viewer keeps the 8192-pixel frame and the gallery thumbnail remains bounded");
 
+    phase = "animation opt-out after restart";
     await stop();
     await start();
     await openSettings();
     assert.equal(await preference.isChecked(), false, "The opt-out persists after host restart");
     await closeSettings();
-    await checkBothSurfaces(animated[0], ["red"]);
+    await checkBothSurfaces(animated[0], ["red"], "frozen");
     await card(videos[0][0]).click();
     report.videos.push(await checkVideo(browser, context, viewer(videos[0][0]), ...videos[0]));
     await closeViewer(videos[0][0]);
-    await openSettings();
-    await preference.check();
-    await closeSettings();
+    phase = "animation re-enabled after restart";
+    await setAnimation(true);
     await checkBothSurfaces(animated[0], ["red", "blue"]);
+    report.checks.push("Stored opt-out survives restart, preserves WebM playback, and allows motion when reenabled");
+
+    phase = "gallery animation budget";
     const budgetFixtures = Array.from({ length: 7 }, (_, index) => "budget-" + index + ".webp");
     await Promise.all(budgetFixtures.map(name => copyFile(path.join(gallery, animated[0]), path.join(gallery, name))));
     await page.setViewportSize({ width: 1520, height: 1050 });
@@ -271,10 +329,10 @@ export async function verifyPortableMedia(target, archive) {
         const image = button.parentElement.querySelector(".preview.is-loaded img");
         const bounds = image?.getBoundingClientRect();
         const name = button.getAttribute("aria-label");
-        if (!bounds || !image.complete || !image.naturalWidth ||
+        if (!bounds || !image.complete || !image.naturalWidth || !image.naturalHeight || image.currentSrc !== image.src ||
             bounds.top >= viewport.bottom || bounds.bottom <= viewport.top) return false;
-        if (image.src.startsWith("blob:")) frozen.push(name);
-        else if (image.src.startsWith(location.origin + "/media/")) live.push(name);
+        if (image.currentSrc.startsWith("blob:")) frozen.push(name);
+        else if (image.currentSrc.startsWith(location.origin + "/media/")) live.push(name);
       }
       return live.length === 4 && frozen.length === count - 4 && { live, frozen };
     }, budgetFixtures.length, { timeout: 15000 });
@@ -282,24 +340,21 @@ export async function verifyPortableMedia(target, archive) {
     await budget.dispose();
     const onDemand = budgetResult.frozen[0];
     await card(onDemand).click();
-    await checkImage(viewer(onDemand).getByRole("img", { name: onDemand, exact: true }), "Budgeted image in viewer", ["red", "blue"]);
+    await checkImage(onDemand, "viewer", "live", { colors: ["red", "blue"] });
     await closeViewer(onDemand);
     await search.fill(onDemand);
-    await page.waitForFunction(name => {
-      const button = [...document.querySelectorAll(".open-media")].find(node => node.getAttribute("aria-label") === name);
-      const image = button?.parentElement.querySelector(".preview.is-loaded img");
-      return image?.src.startsWith(location.origin + "/media/");
-    }, onDemand, { timeout: 10000 });
+    await checkImage(onDemand, "thumbnail", "live");
     report.checks.push("Seven visible large animated cards share four live sources. A frozen card plays in the viewer and gains a slot when filtered");
 
+    phase = "shutdown and browser errors";
     await stop();
     assert.deepEqual(external, [], "Media verification stays loopback-only");
     assert.deepEqual(errors, [], "No client errors");
-    report.checks.push("Stored opt-out survives restart, preserves WebM playback, and allows motion when reenabled");
     report.result = "pass";
     return JSON.stringify(report, null, 2) + "\n";
   } catch (error) {
-    report.error = String(error).replace(/\/start\/[A-Z2-7]+/g, "/start/[session]");
+    report.failurePhase = phase;
+    report.error = (phase + ": " + String(error)).replace(/\/start\/[A-Z2-7]+/g, "/start/[session]");
     throw new Error(report.error);
   } finally {
     await browser?.close();
