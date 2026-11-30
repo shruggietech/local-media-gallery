@@ -84,7 +84,7 @@ export async function seek(locator) {
   });
 }
 
-export async function extractPortable(target, archive, primary) {
+export async function extractPortable(target, archive, primary, expectedRevision = process.env.GITHUB_SHA) {
   assert.equal(target, hostTarget, "Archive verification must run on its target");
   await mkdir(primary, { recursive: true });
   const archiveHash = digest(await readFile(archive));
@@ -104,7 +104,7 @@ export async function extractPortable(target, archive, primary) {
   assert.equal(build.executable, targets[target].binary);
   const executable = path.join(primary, build.executable);
   assert.equal(digest(await readFile(executable)), build.sha256);
-  if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
+  if (expectedRevision) assert.equal(build.revision, expectedRevision);
   return { executable, build, archiveHash, archiveExtraction };
 }
 

@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { requireIsolatedDesktop } from "../../scripts/desktop-isolation.mjs";
+import { command, digest, hostTarget, targets } from "./build.mjs";
+
+const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const target = "macos-arm64";
+const bundleName = "LocalMediaGallery.app";
+
+async function readIfPresent(file) {
+  return readFile(file).catch(error => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+}
+
+function quarantine(file) {
+  const name = "com.apple.quarantine";
+  if (!command("/usr/bin/xattr", [file], { timeout: 3000 }).split(/\r?\n/).includes(name)) return null;
+  return command("/usr/bin/xattr", ["-p", name, file], { timeout: 3000 }).trim();
+}
+
+async function observeQuarantine(file) {
+  const deadline = Math.min(Date.now() + 2000, Number(process.env.LMG_PORTABLE_END) || Infinity);
+  do {
+    const attribute = quarantine(file);
+    if (attribute) return attribute;
+    await delay(250);
+  } while (Date.now() < deadline);
+  return null;
+}
+
+async function waitFor(probe, what, seconds) {
+  const deadline = Math.min(Date.now() + seconds * 1000, Number(process.env.LMG_PORTABLE_END) || Infinity);
+  while (Date.now() < deadline) {
+    const result = await probe();
+    if (result) return result;
+    await delay(250);
+  }
+  throw new Error("Timed out waiting for " + what);
+}
+
+export async function browserDownloadAndExtract(archive, work) {
+  requireIsolatedDesktop();
+  assert.equal(hostTarget, target);
+  await mkdir(work, { recursive: true });
+  work = await realpath(work);
+  assert.deepEqual(await readdir(work), [], "Browser download workspace must be empty");
+
+  const name = path.basename(archive);
+  assert.match(name, /^[A-Za-z0-9._-]+\.tar\.gz$/);
+  const downloads = path.join(work, "Chrome downloads");
+  const profile = path.join(work, "Chrome profile");
+  const defaultProfile = path.join(profile, "Default");
+  const downloaded = path.join(downloads, name);
+  const receipt = {
+    archive: name,
+    transport: "Chrome system download from an HTTP loopback attachment",
+    extraction: "Finder open of the downloaded tar.gz with its macOS default handler",
+    quarantine: { archive: null, bundle: null, executable: null },
+    requests: 0,
+  };
+
+  try {
+    const bytes = await readFile(archive);
+    receipt.expectedArchiveSHA256 = (await readFile(archive + ".sha256", "utf8")).trim().split(/\s+/)[0];
+    assert.equal(digest(bytes), receipt.expectedArchiveSHA256, "Canonical archive hash");
+    const metadata = command("/usr/bin/tar", ["-xOf", archive, "./BUILD.json"], { timeout: 6000 });
+    const build = JSON.parse(metadata);
+    assert.equal(build.target, target);
+    assert.equal(build.executable, targets[target].binary);
+    receipt.revision = build.revision;
+    receipt.expectedExecutableSHA256 = build.sha256;
+
+    await Promise.all([mkdir(downloads), mkdir(defaultProfile, { recursive: true })]);
+    await writeFile(path.join(defaultProfile, "Preferences"), JSON.stringify({
+      download: { default_directory: downloads, prompt_for_download: false },
+    }));
+    receipt.browser = command(chrome, ["--version"], { timeout: 6000 }).trim();
+    const server = createServer((request, response) => {
+      if (request.method !== "GET" || request.url !== "/candidate") {
+        response.writeHead(404).end();
+        return;
+      }
+      receipt.requests++;
+      response.writeHead(200, {
+        "Content-Type": "application/gzip",
+        "Content-Disposition": "attachment; filename=\"" + name + "\"",
+        "Content-Length": bytes.length,
+        "Connection": "close",
+      }).end(bytes);
+    });
+    let browser, browserError;
+    try {
+      const listening = once(server, "listening");
+      server.listen(0, "127.0.0.1");
+      await listening;
+      browser = spawn(chrome, [
+        "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
+        "http://127.0.0.1:" + server.address().port + "/candidate",
+      ], { stdio: "ignore" });
+      browser.on("error", error => { browserError = error; });
+      await waitFor(async () => {
+        if (browserError) throw browserError;
+        if (browser.exitCode !== null || browser.signalCode !== null) {
+          throw new Error("Chrome closed before download verification");
+        }
+        const received = await readIfPresent(downloaded);
+        if (!received) return false;
+        receipt.archiveSHA256 = digest(received);
+        return receipt.archiveSHA256 === receipt.expectedArchiveSHA256;
+      }, "the exact Chrome download", 25);
+      receipt.quarantine.archive = await observeQuarantine(downloaded);
+    } finally {
+      if (browser && browser.exitCode === null && browser.signalCode === null) browser.kill();
+      server.close();
+      server.closeAllConnections();
+    }
+
+    command("/usr/bin/osascript", [
+      "-e", "on run argv",
+      "-e", "set archiveFile to POSIX file (item 1 of argv) as alias",
+      "-e", 'tell application id "com.apple.finder" to open archiveFile',
+      "-e", "end run", downloaded,
+    ], { timeout: 12000 });
+    const directory = await waitFor(async () => {
+      const entries = await readdir(downloads, { withFileTypes: true });
+      const parents = [downloads, ...entries.filter(entry => entry.isDirectory() && !entry.name.endsWith(".app"))
+        .map(entry => path.join(downloads, entry.name))];
+      for (const parent of parents) {
+        const extractedBuild = await readIfPresent(path.join(parent, "BUILD.json"));
+        const executable = path.join(parent, build.executable);
+        const extractedBinary = await readIfPresent(executable);
+        if (!extractedBuild || !extractedBinary) continue;
+        receipt.executableSHA256 = digest(extractedBinary);
+        if (receipt.executableSHA256 !== build.sha256 || extractedBuild.toString("utf8") !== metadata) continue;
+        return realpath(parent);
+      }
+    }, "the exact Archive Utility output", 25);
+    const executable = path.join(directory, build.executable);
+    receipt.quarantine.bundle = await observeQuarantine(path.join(directory, bundleName));
+    receipt.quarantine.executable = quarantine(executable);
+    return { directory, executable, build, archiveHash: receipt.archiveSHA256, receipt };
+  } catch (error) {
+    error.receipt = receipt;
+    throw error;
+  }
+}

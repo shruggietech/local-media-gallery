@@ -3,14 +3,41 @@ import CoreGraphics
 import Foundation
 import Vision
 
-if CommandLine.arguments.count == 2 {
-    let screenshot = URL(fileURLWithPath: CommandLine.arguments[1])
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--click" || arguments.first == "--scroll" {
+    guard arguments.count == 3, let x = Double(arguments[1]), let y = Double(arguments[2]),
+          (0...1).contains(x), (0...1).contains(y), CGPreflightPostEventAccess() else {
+        fputs("The isolated runner did not authorize desktop input.\n", stderr)
+        exit(1)
+    }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let point = CGPoint(x: display.minX + CGFloat(x) * display.width, y: display.minY + CGFloat(y) * display.height)
+    if arguments[0] == "--click" {
+        for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+    } else {
+        let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -680, wheel2: 0, wheel3: 0)
+        scroll?.location = point
+        scroll?.post(tap: .cghidEventTap)
+    }
+    exit(0)
+}
+
+if arguments.count == 1 || arguments.first == "--boxes" {
+    let screenshot = URL(fileURLWithPath: arguments.last!)
     let recognition = VNRecognizeTextRequest()
     try VNImageRequestHandler(url: screenshot, options: [:]).perform([recognition])
+    var labels: [[String: Any]] = []
     for line in recognition.results ?? [] {
         if let text = line.topCandidates(1).first?.string {
-            print(text)
+            let center = line.boundingBox
+            labels.append(["text": text, "x": center.midX, "y": 1 - center.midY])
+            if arguments.count == 1 { print(text) }
         }
+    }
+    if arguments.first == "--boxes" {
+        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: labels))
     }
     exit(0)
 }
