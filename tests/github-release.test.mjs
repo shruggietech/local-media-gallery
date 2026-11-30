@@ -55,6 +55,36 @@ test('Evidence transfer timeout remains bounded by global and observation deadli
  client.deadline=Date.now()+5000;const original=Error('observation expired');await assert.rejects(client.observe(()=>client.downloadFile('/slow',path.join(directory,'observed.partial'),{timeoutMs:1000}),'pending',original),error=>error===original);
 });
 
+test('Observation keeps its error when an acquisition timer fires before or at its wall-clock deadline',async t=>{
+ const observationMs=60;
+ let wallTime=1000;
+ let elapsed;
+ t.mock.method(Date,'now',()=>wallTime);
+ t.mock.timers.enable({apis:['setTimeout']});
+ const fetchMock=t.mock.method(globalThis,'fetch',async (_url,{signal})=>{
+  wallTime+=elapsed;
+  t.mock.timers.tick(observationMs);
+  assert.ok(signal.aborted,'The attempt timer must fire');
+  signal.throwIfAborted();
+ });
+ const client=new GitHubReleaseClient({
+  repository:'o/r',apiOrigin:'http://127.0.0.1:1',fixture:true,
+  observation:{attempts:2,intervalMs:0,timeoutMs:observationMs},
+ });
+ const original=Error('observation expired');
+ for(elapsed of [58,60]){
+  await assert.rejects(client.observe(()=>client.download('/bytes'),'pending',original),error=>error===original);
+ }
+ assert.equal(fetchMock.mock.callCount(),2,'One acquisition per observation');
+
+ elapsed=30;
+ await assert.rejects(
+  client.observe(()=>client.download('/bytes',{timeoutMs:30}),'pending',original),
+  error=>error!==original&&error.name==='TimeoutError',
+ );
+ assert.equal(fetchMock.mock.callCount(),3,'The shorter request also stops after one acquisition');
+});
+
 
 test('Large upload timeout inherits global and mutation-observation deadlines',async t=>{
  const local=await service((req,res)=>{req.resume();setTimeout(()=>res.end('{}'),200);});t.after(local.close);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
-import {withDownloadRetries,requireDownloadResponse,readDownloadBody,DownloadValidationError} from './download-acquisition.mjs';
+import {withDownloadRetries,requireDownloadResponse,readDownloadBody,DownloadDeadlineError,DownloadValidationError} from './download-acquisition.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
 const observationDeadline=new AsyncLocalStorage();
 import {createHash} from 'node:crypto';
@@ -31,7 +31,10 @@ export class GitHubReleaseClient {
    for(let attempt=0;attempt<attempts&&Date.now()<deadline;attempt++){
     let result;
     try{result=await read();}catch(error){
-     if(Date.now()>=deadline&&(['AbortError','TimeoutError'].includes(error.name)||error.message==='GitHub operation deadline reached'))break;
+     const expired=error instanceof DownloadDeadlineError
+      ? error.deadline===deadline
+      : Date.now()>=deadline&&(['AbortError','TimeoutError'].includes(error?.name)||error?.message==='GitHub operation deadline reached');
+     if(expired)break;
      throw error;
     }
     if(result!==undefined)return result;
