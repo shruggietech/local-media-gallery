@@ -32,7 +32,7 @@ test('Historical release contract requires six direct product files and retains 
  assert.equal(candidateFixture().artifacts.filter(a=>a.role==='package').every(a=>['zip','dmg','deb','tar.gz'].includes(a.format)),true);
 });
 
-for(const [version,previousVersion] of [['0.4.0','0.3.0'],['0.4.1','0.4.0'],['0.4.2','0.4.1']]){
+for(const [version,previousVersion] of [['0.4.0','0.3.0'],['0.4.1','0.4.0'],['0.4.2','0.4.1'],['0.4.3','0.4.2']]){
 test(`Portable ${version} publication elects one Windows archive, one Linux archive, and their checksum file`,()=>{
  const historical=candidateFixture({version:'0.2.0'});
  const {repository,source,documentation}=historical;
