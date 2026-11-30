@@ -234,7 +234,7 @@ export async function verifyPortableMedia(target, archive) {
       await closeSettings();
     };
     const setAnimation = enabled => setPreference(preference, enabled);
-    const start = async () => {
+    const start = async (visibleFixture = still) => {
       child = spawn(executable, ["--no-open", gallery], {
         cwd: scratch, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
         env: { ...process.env, APPDATA: profile, LOCALAPPDATA: profile, XDG_CONFIG_HOME: profile, HOME: profile },
@@ -243,7 +243,7 @@ export async function verifyPortableMedia(target, archive) {
       void ended.catch(() => {});
       address = new URL(await withDeadline(readyAddress(child), 10000, "Media qualification host startup"));
       await page.goto(address.href);
-      await card(still).waitFor();
+      await card(visibleFixture).waitFor();
     };
     const stop = async () => {
       await openSettings();
@@ -428,7 +428,7 @@ export async function verifyPortableMedia(target, archive) {
 
     phase = "hover preference after restart";
     await stop();
-    await start();
+    await start(largePreview);
     await openSettings();
     assert.equal(await preference.isChecked(), true, "The gallery animation setting remains enabled");
     assert.equal(await hoverPreference.isChecked(), true, "Hover-only animation persists after host restart");
