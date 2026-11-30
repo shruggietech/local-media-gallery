@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -48,7 +48,7 @@ async function waitFor(probe, what, seconds) {
   throw new Error("Timed out waiting for " + what);
 }
 
-async function extractionFailure(downloads, evidence) {
+async function extractionFailure(downloads, evidence, lastReadError) {
   const diagnostics = {};
   if (evidence) {
     try {
@@ -63,6 +63,20 @@ async function extractionFailure(downloads, evidence) {
     }
   }
   diagnostics.downloadDirectoryEntries = await readdir(downloads).catch(() => []);
+  if (lastReadError) {
+    diagnostics.lastReadError = { code: lastReadError.code, message: lastReadError.message };
+    if (lastReadError.path) {
+      diagnostics.permissions = await Promise.all([path.dirname(lastReadError.path), lastReadError.path].map(async file => {
+        const relative = path.relative(downloads, file) || ".";
+        try {
+          const attributes = await stat(file);
+          return { path: relative, mode: (attributes.mode & 0o7777).toString(8), uid: attributes.uid, gid: attributes.gid };
+        } catch (error) {
+          return { path: relative, error: error.code };
+        }
+      }));
+    }
+  }
   try {
     diagnostics.archiveUtilityLog = command("/usr/bin/log", ["show", "--last", "45s", "--style", "compact", "--info", "--predicate",
       '(process == "Archive Utility" OR process == "ArchiveService" OR process == "CoreServicesUIAgent")'], { timeout: 4000 }).slice(-8000);
@@ -151,7 +165,7 @@ export async function browserDownloadAndExtract(archive, work, evidence) {
       server.closeAllConnections();
     }
 
-    let directory;
+    let directory, lastReadError;
     try {
       command("/usr/bin/open", ["-a", archiveUtility, downloaded], { timeout: 12000 });
       directory = await waitFor(async () => {
@@ -159,17 +173,21 @@ export async function browserDownloadAndExtract(archive, work, evidence) {
         const parents = [downloads, ...entries.filter(entry => entry.isDirectory() && !entry.name.endsWith(".app"))
           .map(entry => path.join(downloads, entry.name))];
         for (const parent of parents) {
-          const extractedBuild = await readIfPresent(path.join(parent, "BUILD.json"));
-          const executable = path.join(parent, build.executable);
-          const extractedBinary = await readIfPresent(executable);
-          if (!extractedBuild || !extractedBinary) continue;
-          receipt.executableSHA256 = digest(extractedBinary);
-          if (receipt.executableSHA256 !== build.sha256 || extractedBuild.toString("utf8") !== metadata) continue;
-          return realpath(parent);
+          try {
+            const extractedBuild = await readFile(path.join(parent, "BUILD.json"));
+            const extractedBinary = await readFile(path.join(parent, build.executable));
+            receipt.executableSHA256 = digest(extractedBinary);
+            if (receipt.executableSHA256 !== build.sha256 || extractedBuild.toString("utf8") !== metadata) continue;
+            return await realpath(parent);
+          } catch (error) {
+            if (!["ENOENT", "EACCES", "EPERM"].includes(error.code)) throw error;
+            // Archive Utility can expose a directory before granting read access to its output.
+            if (error.code !== "ENOENT" || !lastReadError) lastReadError = error;
+          }
         }
       }, "the exact Archive Utility output", 25);
     } catch (error) {
-      receipt.extractionFailure = await extractionFailure(downloads, evidence);
+      receipt.extractionFailure = await extractionFailure(downloads, evidence, lastReadError);
       throw error;
     }
     const executable = path.join(directory, build.executable);
