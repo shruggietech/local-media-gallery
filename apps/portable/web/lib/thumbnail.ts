@@ -11,13 +11,19 @@ interface Preview {
   animated?: boolean;
 }
 
-type PreviewMode = "thumbnail" | "animation" | "frozen-thumbnail" | "frozen-viewer";
+type PreviewMode = "thumbnail" | "animation";
 type PreviewResult = Preview | "original" | "animation" | null;
 
 interface PreviewSource {
   url: string | null;
   animation?: string;
-  failed: boolean;
+}
+
+interface ThumbnailPlayback {
+  viewport: RefObject<HTMLDivElement | null>;
+  item: RefObject<HTMLDivElement | null>;
+  enabled: boolean;
+  hoverOnly: boolean;
 }
 
 interface Job {
@@ -30,8 +36,6 @@ interface Job {
 
 const queue: Job[] = [];
 const cache = new Map<string, NonNullable<PreviewResult>>();
-const visibleAnimations = new Set<(playing: boolean) => void>();
-const maxLiveLargePreviews = 4;
 let active = 0;
 
 function acquireFrame(item: Asset, signal: AbortSignal): Promise<Preview | null> {
@@ -90,24 +94,21 @@ function needsThumbnail(asset: Asset) {
   return asset.kind === 1 || (asset.size > 192 * 1024 && asset.ext !== "svg");
 }
 
-function previewMode(asset: Asset, displayAnimatedImages: boolean, viewer: boolean): PreviewMode | null {
-  const candidate = isAnimationCandidate(asset);
-  if (candidate && !displayAnimatedImages) return viewer ? "frozen-viewer" : "frozen-thumbnail";
-  if (viewer || !needsThumbnail(asset)) return null;
-  return candidate ? "animation" : "thumbnail";
+function previewMode(asset: Asset): PreviewMode | null {
+  if (isAnimationCandidate(asset)) return "animation";
+  return needsThumbnail(asset) ? "thumbnail" : null;
 }
 
 async function acquirePreview(asset: Asset, mode: PreviewMode, signal: AbortSignal): Promise<PreviewResult> {
   if (mode === "thumbnail") return acquireFrame(asset, signal);
-  const inspected = await inspectImageMotion(asset, signal, mode === "frozen-viewer" ? undefined : 512);
+  const inspected = await inspectImageMotion(asset, signal, 512);
   if (signal.aborted) return null;
   if (inspected.kind === "static") {
-    if (mode === "frozen-viewer" || !needsThumbnail(asset)) return "original";
+    if (!needsThumbnail(asset)) return "original";
     return (await acquireFrame(asset, signal)) ?? "original";
   }
-  const animated = mode === "animation";
-  if (inspected.frame && inspected.facts) return { image: inspected.frame, facts: inspected.facts, animated };
-  return animated ? "animation" : null;
+  if (inspected.frame && inspected.facts) return { image: inspected.frame, facts: inspected.facts, animated: true };
+  return "animation";
 }
 
 function pump() {
@@ -119,7 +120,7 @@ function pump() {
     }
     active++;
     void acquirePreview(job.asset, job.mode, job.signal).then((result) => {
-      if (result && !job.signal.aborted && job.mode !== "frozen-viewer") {
+      if (result && !job.signal.aborted) {
         if (cache.size >= 192) cache.delete(cache.keys().next().value!);
         cache.set(job.key, result);
       }
@@ -142,46 +143,61 @@ function requestPreview(asset: Asset, mode: PreviewMode, key: string, signal: Ab
   });
 }
 
-const pendingSource: PreviewSource = { url: null, failed: false };
+const pendingSource: PreviewSource = { url: null };
 
-function updateVisibleAnimations() {
-  let remaining = maxLiveLargePreviews;
-  for (const setPlaying of visibleAnimations) setPlaying(remaining-- > 0);
-}
-
-export function useAnimatedThumbnail(source: PreviewSource, container: RefObject<HTMLDivElement | null>) {
+export function useAnimatedThumbnail(
+  source: PreviewSource, container: RefObject<HTMLDivElement | null>, playback: ThumbnailPlayback,
+) {
+  const { viewport, item, enabled, hoverOnly } = playback;
   const animation = source.animation;
-  const [activeUrl, setActiveUrl] = useState<string | null>(null);
-  if (activeUrl && activeUrl !== animation) setActiveUrl(null);
+  const [visibleSource, setVisibleSource] = useState<string>();
+  const [mouseOver, setMouseOver] = useState(false);
+  const trackHover = enabled && hoverOnly;
+  if (!enabled && visibleSource) setVisibleSource(undefined);
+  if (!trackHover && mouseOver) setMouseOver(false);
+
   useEffect(() => {
     const element = container.current;
-    if (!animation || !element || typeof IntersectionObserver === "undefined") return;
+    const root = viewport.current;
+    if (!enabled || !animation || !element || !root || typeof IntersectionObserver === "undefined") return;
     let connected = true;
-    const setPlaying = (playing: boolean) => setActiveUrl(playing ? animation : null);
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!connected) return;
-      if (entry.isIntersecting && entry.intersectionRatio > 0) {
-        visibleAnimations.add(setPlaying);
-      } else {
-        visibleAnimations.delete(setPlaying);
-        setPlaying(false);
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries.at(-1);
+      if (connected && entry) {
+        setVisibleSource(entry.isIntersecting && entry.intersectionRatio >= 0.5 ? animation : undefined);
       }
-      updateVisibleAnimations();
-    }, { threshold: [0, 0.01] });
+    }, { root, threshold: 0.5 });
     observer.observe(element);
     return () => {
       connected = false;
       observer.disconnect();
-      if (visibleAnimations.delete(setPlaying)) updateVisibleAnimations();
     };
-  }, [animation, container]);
-  return activeUrl && activeUrl === animation ? activeUrl : source.url;
+  }, [animation, container, enabled, viewport]);
+
+  useEffect(() => {
+    const target = item.current;
+    if (!trackHover || !target) return;
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") setMouseOver(true);
+    };
+    const leave = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") setMouseOver(false);
+    };
+    target.addEventListener("pointerenter", enter);
+    target.addEventListener("pointerleave", leave);
+    return () => {
+      target.removeEventListener("pointerenter", enter);
+      target.removeEventListener("pointerleave", leave);
+    };
+  }, [trackHover, item]);
+
+  return enabled && animation && animation === visibleSource && (!hoverOnly || mouseOver)
+    ? animation
+    : source.url;
 }
 
-export function usePreview(
-  asset: Asset, onFacts: (asset: Asset, facts: MediaFacts) => void, displayAnimatedImages: boolean, viewer = false,
-): PreviewSource {
-  const mode = previewMode(asset, displayAnimatedImages, viewer);
+export function usePreview(asset: Asset, onFacts: (asset: Asset, facts: MediaFacts) => void): PreviewSource {
+  const mode = previewMode(asset);
   const key = assetKey(asset) + "/" + (mode ?? "original");
   const [preview, setPreview] = useState({ key, source: pendingSource });
   if (preview.key !== key) setPreview({ key, source: pendingSource });
@@ -199,7 +215,7 @@ export function usePreview(
       const animation = (result === "animation" || frame?.animated) ? mediaUrl(asset) : undefined;
       const fallback = result === "original" || (mode === "thumbnail" && asset.kind === 0);
       const url = objectUrl ?? (fallback ? mediaUrl(asset) : null);
-      setPreview({ key, source: { url, animation, failed: !url && !animation } });
+      setPreview({ key, source: { url, animation } });
     });
     return () => {
       controller.abort();
@@ -208,6 +224,6 @@ export function usePreview(
   // Primitive identity prevents rescanning a preview when its measured dimensions arrive.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, mode, onFacts]);
-  if (!mode) return { url: mediaUrl(asset), failed: false };
+  if (!mode) return { url: mediaUrl(asset) };
   return preview.key === key ? preview.source : pendingSource;
 }

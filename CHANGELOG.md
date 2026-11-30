@@ -4,6 +4,16 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening an animated image plays it even when thumbnail animation is off.
+
+### Changed
+
+- Animated thumbnails play automatically while at least half visible. Below
+  that point they return to their first frame. Settings offers an optional
+  **Animate thumbnails on hover only** preference.
+
 ## [0.4.3]
 
 ### Added

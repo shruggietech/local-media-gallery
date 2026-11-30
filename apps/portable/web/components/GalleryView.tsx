@@ -2,7 +2,9 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { assetKey } from "@/lib/api";
+import { isAnimationCandidate } from "@/lib/image-animation";
 import { useAnimatedThumbnail, usePreview } from "@/lib/thumbnail";
 import { buildLayout, LABEL_H } from "@/lib/layout";
 import { fmtDate, fmtDur, fmtSize } from "@/lib/format";
@@ -72,7 +74,9 @@ export default function GalleryView({ items, cfg, resetKey, onOpen, onToggleFav,
             y: layout.y[i],
             w: layout.w[i],
             h: layout.h[i],
+            viewport: scroller,
             displayAnimatedImages: cfg.displayAnimatedImages,
+            animateThumbnailsOnHover: cfg.animateThumbnailsOnHover,
             onOpen,
             onToggleFav,
             onFacts,
@@ -94,18 +98,26 @@ interface ItemProps {
   y: number;
   w: number;
   h: number;
+  viewport: RefObject<HTMLDivElement | null>;
   displayAnimatedImages: boolean;
+  animateThumbnailsOnHover: boolean;
   onOpen: (id: string) => void;
   onToggleFav: (a: Asset) => void;
   onFacts: (asset: Asset, facts: MediaFacts) => void;
 }
 
-function Preview({ a, fit, onFacts, displayAnimatedImages }: {
-  a: Asset; fit: "cover" | "contain"; onFacts: ItemProps["onFacts"]; displayAnimatedImages: boolean;
-}) {
+interface PreviewProps extends Pick<ItemProps, "a" | "onFacts" | "viewport" | "displayAnimatedImages" | "animateThumbnailsOnHover"> {
+  fit: "cover" | "contain";
+  item: RefObject<HTMLDivElement | null>;
+}
+
+function Preview({ a, fit, onFacts, viewport, item, displayAnimatedImages, animateThumbnailsOnHover }: PreviewProps) {
   const container = useRef<HTMLDivElement>(null);
-  const source = usePreview(a, onFacts, displayAnimatedImages);
-  const url = useAnimatedThumbnail(source, container);
+  const source = usePreview(a, onFacts);
+  const url = useAnimatedThumbnail(source, container, {
+    viewport, item, enabled: displayAnimatedImages,
+    hoverOnly: animateThumbnailsOnHover && isAnimationCandidate(a),
+  });
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
@@ -145,15 +157,18 @@ function Preview({ a, fit, onFacts, displayAnimatedImages }: {
 
 const Tile = memo(function Tile(p: ItemProps & { fit: "cover" | "contain"; labelH: number }) {
   const { a, x, y, w, h, labelH } = p;
+  const item = useRef<HTMLDivElement>(null);
   const open = () => p.onOpen(a.id);
   return (
     <div
       className="tile"
+      ref={item}
       style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h + labelH }}
     >
       <button type="button" className="open-media" aria-label={a.name} onClick={open} />
       <div className="tile-media" style={{ height: h }}>
-        <Preview a={a} fit={p.fit} onFacts={p.onFacts} displayAnimatedImages={p.displayAnimatedImages} />
+        <Preview a={a} fit={p.fit} onFacts={p.onFacts} viewport={p.viewport} item={item}
+          displayAnimatedImages={p.displayAnimatedImages} animateThumbnailsOnHover={p.animateThumbnailsOnHover} />
         {a.kind === 1 && (
           <span className="tile-badge">
             <Icon name="play" size={11} fill="currentColor" />
@@ -182,15 +197,18 @@ const Tile = memo(function Tile(p: ItemProps & { fit: "cover" | "contain"; label
 
 const ListRow = memo(function ListRow(p: ItemProps & { size: number }) {
   const { a, x, y, w, h, size } = p;
+  const item = useRef<HTMLDivElement>(null);
   const open = () => p.onOpen(a.id);
   return (
     <div
       className="list-row"
+      ref={item}
       style={{ transform: `translate(${x}px, ${y}px)`, width: w, height: h }}
     >
       <button type="button" className="open-media" aria-label={a.name} onClick={open} />
       <div className="list-thumb" style={{ width: size, height: size }}>
-        <Preview a={a} fit="cover" onFacts={p.onFacts} displayAnimatedImages={p.displayAnimatedImages} />
+        <Preview a={a} fit="cover" onFacts={p.onFacts} viewport={p.viewport} item={item}
+          displayAnimatedImages={p.displayAnimatedImages} animateThumbnailsOnHover={p.animateThumbnailsOnHover} />
         {a.kind === 1 && (
           <span className="tile-badge tile-badge--sm">
             <Icon name="play" size={10} fill="currentColor" />

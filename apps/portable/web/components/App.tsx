@@ -311,6 +311,11 @@ export default function App() {
         Display animated images
       </label>
       <label className="check-line">
+        <FormControls.Checkbox checked={cfg.animateThumbnailsOnHover} disabled={!cfg.displayAnimatedImages}
+          onChange={e => update({ animateThumbnailsOnHover: e.target.checked })} />
+        Animate thumbnails on hover only
+      </label>
+      <label className="check-line">
         <FormControls.Checkbox checked={cfg.repeatShortVideos} onChange={e => update({ repeatShortVideos: e.target.checked })} />
         Repeat videos under 60 seconds
       </label>
