@@ -17,6 +17,7 @@ export interface Config {
   stretchToFill: boolean;
   repeatShortVideos: boolean;
   displayAnimatedImages: boolean;
+  animateThumbnailsOnHover: boolean;
 }
 
 export interface ScanStatus {

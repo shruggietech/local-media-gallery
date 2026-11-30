@@ -66,7 +66,7 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 	}
 	defer first.close()
 	if first.cfg.View != "tiled" || !first.cfg.StretchToFill || !first.cfg.RepeatShortVideos ||
-		!first.cfg.DisplayAnimatedImages {
+		!first.cfg.DisplayAnimatedImages || first.cfg.AnimateThumbnailsOnHover {
 		t.Fatalf("fresh gallery defaults = %+v", first.cfg)
 	}
 	second, err := openGallery(folder, profile, "second", false)
@@ -119,8 +119,44 @@ func TestLegacySettingsKeepSavedGridAndUseViewerDefault(t *testing.T) {
 	defer reopened.close()
 	cfg := reopened.cfg
 	if cfg.View != "grid" || cfg.Theme != "dark" || !cfg.ShowNames ||
-		!cfg.StretchToFill || !cfg.RepeatShortVideos || !cfg.DisplayAnimatedImages {
+		!cfg.StretchToFill || !cfg.RepeatShortVideos || !cfg.DisplayAnimatedImages || cfg.AnimateThumbnailsOnHover {
 		t.Fatalf("reopened legacy gallery settings = %+v", reopened.cfg)
+	}
+}
+
+func TestThumbnailAnimationKeepsLegacyOffAndPersistsHover(t *testing.T) {
+	folder, profile := t.TempDir(), t.TempDir()
+	legacy, err := openGallery(folder, profile, "legacy", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.db.Exec("INSERT INTO settings VALUES (1,?)", `{"displayAnimatedImages":false,"theme":"dark"}`)
+	legacy.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := openGallery(folder, profile, "upgraded", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upgraded.cfg.DisplayAnimatedImages || upgraded.cfg.AnimateThumbnailsOnHover {
+		upgraded.close()
+		t.Fatalf("upgraded off settings = %+v", upgraded.cfg)
+	}
+	_, err = upgraded.updateConfig([]byte(`{"displayAnimatedImages":true,"animateThumbnailsOnHover":true}`))
+	upgraded.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := openGallery(folder, profile, "reopened", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	if !reopened.cfg.DisplayAnimatedImages || !reopened.cfg.AnimateThumbnailsOnHover || reopened.cfg.Theme != "dark" {
+		t.Fatalf("reopened hover settings = %+v", reopened.cfg)
 	}
 }
 

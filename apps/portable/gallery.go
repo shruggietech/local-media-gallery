@@ -23,19 +23,20 @@ import (
 )
 
 type config struct {
-	View                  string `json:"view"`
-	GridSize              int    `json:"gridSize"`
-	TileColumns           int    `json:"tileColumns"`
-	ListSize              int    `json:"listSize"`
-	SortKey               string `json:"sortKey"`
-	SortDir               string `json:"sortDir"`
-	Kind                  string `json:"kind"`
-	Theme                 string `json:"theme"`
-	ShowNames             bool   `json:"showNames"`
-	Fit                   string `json:"fit"`
-	StretchToFill         bool   `json:"stretchToFill"`
-	RepeatShortVideos     bool   `json:"repeatShortVideos"`
-	DisplayAnimatedImages bool   `json:"displayAnimatedImages"`
+	View                     string `json:"view"`
+	GridSize                 int    `json:"gridSize"`
+	TileColumns              int    `json:"tileColumns"`
+	ListSize                 int    `json:"listSize"`
+	SortKey                  string `json:"sortKey"`
+	SortDir                  string `json:"sortDir"`
+	Kind                     string `json:"kind"`
+	Theme                    string `json:"theme"`
+	ShowNames                bool   `json:"showNames"`
+	Fit                      string `json:"fit"`
+	StretchToFill            bool   `json:"stretchToFill"`
+	RepeatShortVideos        bool   `json:"repeatShortVideos"`
+	DisplayAnimatedImages    bool   `json:"displayAnimatedImages"`
+	AnimateThumbnailsOnHover bool   `json:"animateThumbnailsOnHover"`
 }
 
 func defaultConfig() config {
@@ -410,7 +411,8 @@ func (g *gallery) updateConfig(patch json.RawMessage) (config, error) {
 	for key, field := range fields {
 		switch key {
 		case "view", "gridSize", "tileColumns", "listSize", "sortKey", "sortDir",
-			"kind", "theme", "showNames", "fit", "stretchToFill", "repeatShortVideos", "displayAnimatedImages":
+			"kind", "theme", "showNames", "fit", "stretchToFill", "repeatShortVideos",
+			"displayAnimatedImages", "animateThumbnailsOnHover":
 		default:
 			return g.cfg, errors.New("invalid gallery setting: " + key)
 		}

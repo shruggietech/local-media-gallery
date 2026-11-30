@@ -18,28 +18,41 @@ const still = "still.webp";
 const wide = "animated-wide.png";
 const fixtures = [...videos.map(([name]) => name), ...animated, still, wide];
 
-async function renderedColor(locator) {
-  await locator.scrollIntoViewIfNeeded();
-  const box = await locator.boundingBox();
-  assert.ok(box && box.width > 0 && box.height > 0, "Fixture has a rendered image");
-  const page = locator.page();
+async function renderedColors(page, points) {
+  const left = Math.min(...points.map(([x]) => x));
+  const top = Math.min(...points.map(([, y]) => y));
+  const width = Math.max(...points.map(([x]) => x)) - left + 1;
+  const height = Math.max(...points.map(([, y]) => y)) - top + 1;
   const image = await page.screenshot({ clip: {
-    x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), width: 1, height: 1,
+    x: left, y: top, width, height,
   }, scale: "css", animations: "allow" });
   // Canvas drawImage on an animated <img> can read its default frame, even
-  // during playback. Decode a screenshot to measure the actual displayed frame.
-  const rgb = await page.evaluate(async bytes => {
-    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
-    const brush = new OffscreenCanvas(1, 1).getContext("2d");
+  // during playback. Sample one screenshot for the actual displayed frames.
+  const pixels = await page.evaluate(async ({ png, points }) => {
+    const bytes = Uint8Array.from(atob(png), value => value.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const brush = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true });
     brush.drawImage(bitmap, 0, 0);
     bitmap.close();
-    return [...brush.getImageData(0, 0, 1, 1).data];
-  }, [...image]);
+    return points.map(([x, y]) => [...brush.getImageData(x, y, 1, 1).data]);
+  }, { png: image.toString("base64"), points: points.map(([x, y]) => [x - left, y - top]) });
+  return pixels.map(colorName);
+}
+
+function colorName(rgb) {
   const [red, green, blue] = rgb;
   if (red > 150 && red > green * 2 && red > blue * 2) return "red";
   if (blue > 150 && blue > green * 2 && blue > red * 2) return "blue";
   if (green > 150 && green > red * 2 && green > blue * 2) return "green";
   return "unexpected pixel (" + rgb.join(",") + ")";
+}
+
+async function renderedColor(locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0, "Fixture has a rendered image");
+  const [color] = await renderedColors(locator.page(), [[Math.floor(box.x + box.width / 2), Math.floor(box.y + box.height / 2)]]);
+  return color;
 }
 
 function imageState(locator) {
@@ -69,8 +82,8 @@ async function waitForImage(locator, source) {
   const deadline = Date.now() + 10000;
   do {
     const state = await imageState(locator);
-    // A thumbnail can switch from its poster to the original as it gains a
-    // live slot. A visible img alone may still represent the replaced request.
+    // A thumbnail can switch from its poster to the original. A visible img
+    // alone may still represent the replaced request.
     if (state.currentSource === source && state.sourceMatches && state.complete && state.opacity === 1 &&
         state.dimensions.every(dimension => dimension > 0)) return state;
     await delay(50);
@@ -198,26 +211,30 @@ export async function verifyPortableMedia(target, archive) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const card = name => page.getByRole("button", { name, exact: true });
-    const thumbnail = name => card(name).locator("xpath=..").locator(".preview img");
+    const preview = name => card(name).locator("xpath=..").locator(".preview");
+    const thumbnail = name => preview(name).locator("img");
+    const galleryScroll = page.getByTestId("gallery-scroll");
     const viewer = name => page.getByRole("dialog", { name, exact: true });
     const closeViewer = name => viewer(name).getByRole("button", { name: "Close viewer", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     const preference = settings.getByRole("checkbox", { name: "Display animated images", exact: true });
+    const hoverPreference = settings.getByRole("checkbox", { name: "Animate thumbnails on hover only", exact: true });
     const openSettings = () => card("Settings").click();
     const closeSettings = async () => {
       await page.keyboard.press("Escape");
       await settings.waitFor({ state: "hidden" });
     };
-    const setAnimation = async enabled => {
+    const setPreference = async (option, enabled) => {
       await openSettings();
       const [saved] = await Promise.all([
         page.waitForResponse(response => response.url().endsWith("/config") && response.request().method() === "PUT"),
-        preference.setChecked(enabled),
+        option.setChecked(enabled),
       ]);
       assert.equal(saved.ok(), true, "The animation preference was saved");
       await closeSettings();
     };
-    const start = async () => {
+    const setAnimation = enabled => setPreference(preference, enabled);
+    const start = async (visibleFixture = still) => {
       child = spawn(executable, ["--no-open", gallery], {
         cwd: scratch, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
         env: { ...process.env, APPDATA: profile, LOCALAPPDATA: profile, XDG_CONFIG_HOME: profile, HOME: profile },
@@ -226,20 +243,20 @@ export async function verifyPortableMedia(target, archive) {
       void ended.catch(() => {});
       address = new URL(await withDeadline(readyAddress(child), 10000, "Media qualification host startup"));
       await page.goto(address.href);
-      await card(still).waitFor();
+      await card(visibleFixture).waitFor();
     };
     const stop = async () => {
       await openSettings();
       await settings.getByRole("button", { name: "Quit Local Media Gallery", exact: true }).click();
       assert.deepEqual(await withDeadline(ended, 10000, "Media qualification host shutdown"), { code: 0, signal: null });
     };
-    const checkImage = async (name, surface, source, { colors, dimensions } = {}) => {
+    const checkImage = async (name, surface, source, { colors, dimensions, scroll = true } = {}) => {
       const locator = surface === "thumbnail" ? thumbnail(name) : viewer(name).getByRole("img", { name, exact: true });
       const label = name + " " + surface;
       try {
-        // Scroll the card itself. A large offscreen thumbnail may only gain a
-        // live source once its card intersects the viewport.
-        await (surface === "thumbnail" ? card(name) : locator).scrollIntoViewIfNeeded({ timeout: 10000 });
+        // Scroll the card itself. A thumbnail gains a live source only after
+        // enough of it is visible. Boundary checks control that scroll directly.
+        if (scroll) await (surface === "thumbnail" ? card(name) : locator).scrollIntoViewIfNeeded({ timeout: 10000 });
         const state = await waitForImage(locator, source);
         if (colors) await checkImagePixels(locator, label, colors);
         if (dimensions) assert.deepEqual(state.dimensions, dimensions, label + " dimensions");
@@ -251,12 +268,15 @@ export async function verifyPortableMedia(target, archive) {
         throw new Error(label + " failed: " + String(error));
       }
     };
-    const checkBothSurfaces = async (name, colors, source = "live") => {
-      await checkImage(name, "thumbnail", source, { colors });
+    const checkBothSurfaces = async (name, colors, { thumbnailSource = "live", viewerColors = colors } = {}) => {
+      await checkImage(name, "thumbnail", thumbnailSource, { colors });
       await card(name).click();
-      await checkImage(name, "viewer", source, { colors });
+      await checkImage(name, "viewer", "live", { colors: viewerColors });
       await closeViewer(name);
     };
+    const checkWithThumbnailAnimationOff = name => checkBothSurfaces(name, ["red"], {
+      thumbnailSource: "frozen", viewerColors: ["red", "blue"],
+    });
 
     await start();
     phase = "video discovery and playback";
@@ -276,23 +296,24 @@ export async function verifyPortableMedia(target, archive) {
     phase = "default animation";
     await openSettings();
     assert.equal(await preference.isChecked(), true, "Animation is enabled by default");
+    assert.equal(await hoverPreference.isChecked(), false, "Hover-only animation is opt-in");
     await closeSettings();
     await checkBothSurfaces(still, ["green"]);
     for (const name of animated) await checkBothSurfaces(name, ["red", "blue"]);
     report.checks.push("Still WebP pixels and rendered frame changes in large WebP, GIF and APNG");
 
-    phase = "animation disabled";
+    phase = "thumbnail animation disabled";
     await setAnimation(false);
     await checkBothSurfaces(still, ["green"]);
-    for (const name of animated) await checkBothSurfaces(name, ["red"], "frozen");
-    report.checks.push("Opt-out keeps the first animated frame on both surfaces and leaves still WebP unchanged");
+    for (const name of animated) await checkWithThumbnailAnimationOff(name);
+    report.checks.push("Opt-out freezes thumbnails, while the viewer animates and still WebP remains unchanged");
 
-    phase = "frozen frame dimensions";
+    phase = "thumbnail and viewer dimensions";
     await checkImage(wide, "thumbnail", "frozen", { dimensions: [512, 1] });
     await card(wide).click();
-    await checkImage(wide, "viewer", "frozen", { dimensions: [8192, 16] });
+    await checkImage(wide, "viewer", "live", { dimensions: [8192, 16] });
     await closeViewer(wide);
-    report.checks.push("Frozen viewer keeps the 8192-pixel frame and the gallery thumbnail remains bounded");
+    report.checks.push("Viewer loads the 8192-pixel original and the frozen gallery thumbnail remains bounded");
 
     phase = "animation opt-out after restart";
     await stop();
@@ -300,51 +321,132 @@ export async function verifyPortableMedia(target, archive) {
     await openSettings();
     assert.equal(await preference.isChecked(), false, "The opt-out persists after host restart");
     await closeSettings();
-    await checkBothSurfaces(animated[0], ["red"], "frozen");
+    await checkWithThumbnailAnimationOff(animated[0]);
     await card(videos[0][0]).click();
     report.videos.push(await checkVideo(browser, context, viewer(videos[0][0]), ...videos[0]));
     await closeViewer(videos[0][0]);
     phase = "animation re-enabled after restart";
     await setAnimation(true);
     await checkBothSurfaces(animated[0], ["red", "blue"]);
-    report.checks.push("Stored opt-out survives restart, preserves WebM playback, and allows motion when reenabled");
+    report.checks.push("Stored thumbnail opt-out survives restart and preserves viewer image animation and WebM playback");
 
-    phase = "gallery animation budget";
-    const budgetFixtures = Array.from({ length: 7 }, (_, index) => "budget-" + index + ".webp");
-    await Promise.all(budgetFixtures.map(name => copyFile(path.join(gallery, animated[0]), path.join(gallery, name))));
+    phase = "simultaneous gallery animation";
+    const denseFixtures = Array.from({ length: 7 }, (_, index) => {
+      const source = animated[index % 2];
+      return { name: `motion-preview-${index}${path.extname(source)}`, source };
+    });
+    // Still images below the animated rows give the real gallery viewport room
+    // to scroll past the first row while those thumbnails remain mounted.
+    const filler = Array.from({ length: 36 }, (_, index) => ({ name: `motion-spacer-${index}.webp`, source: still }));
+    await Promise.all([...denseFixtures, ...filler].map(({ name, source }) => copyFile(path.join(gallery, source), path.join(gallery, name))));
     await page.setViewportSize({ width: 1520, height: 1050 });
-    await page.getByRole("combobox", { name: "View", exact: true }).selectOption("grid");
+    const view = page.getByRole("combobox", { name: "View", exact: true });
+    await view.selectOption("grid");
     const search = page.getByRole("searchbox", { name: "Search", exact: true });
-    await search.fill("budget-");
+    await search.fill("motion-");
     await card("Refresh").click();
 
-    const budget = await page.waitForFunction(count => {
-      const viewport = document.querySelector(".gallery-scroll")?.getBoundingClientRect();
-      if (!viewport) return false;
-      const buttons = [...document.querySelectorAll('.open-media[aria-label^="budget-"]')];
-      if (buttons.length !== count) return false;
-      const live = [];
-      const frozen = [];
-      for (const button of buttons) {
-        const image = button.parentElement.querySelector(".preview.is-loaded img");
-        const bounds = image?.getBoundingClientRect();
-        const name = button.getAttribute("aria-label");
-        if (!bounds || !image.complete || !image.naturalWidth || !image.naturalHeight || image.currentSrc !== image.src ||
-            bounds.top >= viewport.bottom || bounds.bottom <= viewport.top) return false;
-        if (image.currentSrc.startsWith("blob:")) frozen.push(name);
-        else if (image.currentSrc.startsWith(location.origin + "/media/")) live.push(name);
+    const geometry = (name, pointer) => preview(name).evaluate((element, pointer) => {
+      const scroll = element.closest(".gallery-scroll");
+      const root = scroll.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      const width = Math.max(0, Math.min(rect.right, root.right) - Math.max(rect.left, root.left));
+      const height = Math.max(0, Math.min(rect.bottom, root.bottom) - Math.max(rect.top, root.top));
+      return {
+        ratio: width * height / (rect.width * rect.height),
+        start: rect.top - root.top + scroll.scrollTop,
+        height: rect.height,
+        center: [Math.floor(rect.left + rect.width / 2), Math.floor(rect.top + rect.height / 2)],
+        hoverPoint: [Math.floor(rect.left + rect.width / 2), Math.floor(rect.top + rect.height / 4)],
+        underPointer: pointer && element.closest(".tile,.list-row").contains(document.elementFromPoint(...pointer)),
+      };
+    }, pointer);
+    const scrollTo = position => galleryScroll.evaluate((element, top) => { element.scrollTop = top; }, position);
+    const checkGallerySource = (name, source) => checkImage(name, "thumbnail", source, { scroll: false });
+
+    await scrollTo(0);
+    await Promise.all(denseFixtures.map(({ name }) => checkGallerySource(name, "live")));
+    const positions = await Promise.all(denseFixtures.map(({ name }) => geometry(name)));
+    assert.ok(positions.every(({ ratio }) => ratio === 1), "All seven mixed-size fixtures are fully visible together");
+    const seen = positions.map(() => new Set());
+    const deadline = Date.now() + 6000;
+    do {
+      const colors = await renderedColors(page, positions.map(({ center }) => center));
+      colors.forEach((color, index) => seen[index].add(color));
+      if (seen.every(colors => colors.has("red") && colors.has("blue"))) break;
+      await delay(85);
+    } while (Date.now() < deadline);
+    denseFixtures.forEach(({ name }, index) => assert.deepEqual([...seen[index]].sort(), ["blue", "red"], name + " rendered frames"));
+    report.checks.push("Seven simultaneous visible small and large thumbnails render changing pixels in the same screenshots");
+
+    phase = "gallery visibility boundary";
+    const checkVisibilityBoundary = async (name, { hover = false } = {}) => {
+      await scrollTo(0);
+      const { start, height, hoverPoint } = await geometry(name);
+      // Scroll positions are integers. These are the adjacent positions on
+      // either side of the 50% cutoff, even when the tile height is fractional.
+      const half = Math.floor(start + height / 2);
+      if (hover) {
+        await page.mouse.move(...hoverPoint);
+        await checkGallerySource(name, "live");
       }
-      return live.length === 4 && frozen.length === count - 4 && { live, frozen };
-    }, budgetFixtures.length, { timeout: 15000 });
-    const budgetResult = await budget.jsonValue();
-    await budget.dispose();
-    const onDemand = budgetResult.frozen[0];
-    await card(onDemand).click();
-    await checkImage(onDemand, "viewer", "live", { colors: ["red", "blue"] });
-    await closeViewer(onDemand);
-    await search.fill(onDemand);
-    await checkImage(onDemand, "thumbnail", "live");
-    report.checks.push("Seven visible large animated cards share four live sources. A frozen card plays in the viewer and gains a slot when filtered");
+      await scrollTo(half);
+      assert.ok((await geometry(name)).ratio >= 0.5, "Thumbnail is at least half visible");
+      await checkGallerySource(name, "live");
+      await scrollTo(half + 1);
+      const clipped = await geometry(name, hoverPoint);
+      assert.ok(clipped.ratio < 0.5 && clipped.ratio >= 0.49, "Thumbnail is just below half visible");
+      if (hover) assert.equal(clipped.underPointer, true, "The pointer remains within the partly visible card");
+      await checkGallerySource(name, "frozen");
+      await scrollTo(half);
+      await checkGallerySource(name, "live");
+      if (!hover) {
+        await scrollTo(Math.ceil(start + height) + 4);
+        assert.equal((await geometry(name)).ratio, 0, "Scrolled thumbnail remains mounted outside the viewport");
+        await checkGallerySource(name, "frozen");
+        await scrollTo(0);
+        await checkGallerySource(name, "live");
+      }
+    };
+    const [{ name: largePreview }, { name: smallPreview }] = denseFixtures;
+    await checkVisibilityBoundary(largePreview);
+    await checkVisibilityBoundary(smallPreview);
+    report.checks.push("Small and large animations freeze below half visible, including mounted offscreen previews, and resume when scrolled back");
+
+    phase = "hover animation and viewport";
+    await setPreference(hoverPreference, true);
+    await page.mouse.move(0, 0);
+    await scrollTo(0);
+    await Promise.all(denseFixtures.map(({ name }) => checkGallerySource(name, "frozen")));
+    await card(largePreview).hover();
+    await checkImage(largePreview, "thumbnail", "live", { colors: ["red", "blue"] });
+    await checkGallerySource(smallPreview, "frozen");
+    await page.mouse.move(0, 0);
+    await checkImage(largePreview, "thumbnail", "frozen", { colors: ["red"] });
+    await checkVisibilityBoundary(largePreview, { hover: true });
+    report.checks.push("Hover-only animation follows the pointer and the half-visible rule independently");
+
+    phase = "hover preference after restart";
+    await stop();
+    await start(largePreview);
+    await openSettings();
+    assert.equal(await preference.isChecked(), true, "The gallery animation setting remains enabled");
+    assert.equal(await hoverPreference.isChecked(), true, "Hover-only animation persists after host restart");
+    await closeSettings();
+    await search.fill("motion-preview-0");
+    for (const mode of ["tiled", "list"]) {
+      await view.selectOption(mode);
+      await page.mouse.move(0, 0);
+      await checkGallerySource(largePreview, "frozen");
+      await card(largePreview).hover();
+      await checkGallerySource(largePreview, "live");
+      await page.mouse.move(0, 0);
+      await checkGallerySource(largePreview, "frozen");
+    }
+    await card(largePreview).press("Enter");
+    await checkImage(largePreview, "viewer", "live", { colors: ["red", "blue"] });
+    await closeViewer(largePreview);
+    report.checks.push("Hover preference survives restart, applies in Grid, Tiled and List, and leaves full-size playback independent");
 
     phase = "shutdown and browser errors";
     await stop();
