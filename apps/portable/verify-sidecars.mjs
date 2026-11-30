@@ -40,9 +40,13 @@ const missingFixture = "02-missing.png";
 const malformedFixture = "03-malformed.mp4";
 const unrelatedFixture = "04-unrelated.png";
 const literalMarkup = "<strong>literal tags inside metadata</strong>";
+const longValue = "long sidecar value ".repeat(96);
+const integerLexeme = "9007199254740993";
+const exponentLexeme = "-1.20e+08";
 const exifTool = [
   { Source: "ExifTool", Type: "JsonMetadata", Name: null, NameHashes: null,
-    Data: { "File:MIMEType": "image/png", Nested: [{ Tag: literalMarkup, Pair: [18, null] }] },
+    Data: { "File:MIMEType": "image/png", Nested: [{ Tag: literalMarkup, Pair: [18, null],
+      LongValue: longValue, LargeInteger: Number(integerLexeme), Exponent: Number(exponentLexeme) }] },
     Extra: { Preserved: true } },
   { Source: "ExifTool", Type: "JsonMetadata", Name: null, NameHashes: null,
     Data: [{ "Image:Orientation": 1 }, { "XMP:Rating": 5 }] },
@@ -51,6 +55,90 @@ const other = { Source: "Exiftool", Type: "GenericMetadata", Name: null, NameHas
 
 function isMetadata(url) {
   return /^\/api\/gallery\/[^/]+\/metadata\/[^/]+\/[^/]+$/.test(new URL(url).pathname);
+}
+
+const wideViewport = { width: 1360, height: 850 };
+const narrowViewport = { width: 390, height: 540 };
+
+async function verifySettingsPosition(page, viewport) {
+  await page.setViewportSize(viewport);
+  const trigger = page.getByRole("button", { name: "Settings", exact: true });
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await trigger.focus();
+  const buttonBox = await trigger.boundingBox();
+  assert.ok(buttonBox, "Settings trigger is in view");
+  await trigger.press("Enter");
+  await settings.waitFor();
+  await settings.locator(":focus").waitFor();
+  const panel = await settings.boundingBox();
+  assert.ok(panel && panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= viewport.width &&
+    panel.y + panel.height <= viewport.height, "Settings stays within the viewport");
+  assert.ok(panel.x <= buttonBox.x + buttonBox.width + 16 && panel.x + panel.width >= buttonBox.x - 16,
+    "Settings opens on the trigger's side");
+
+  const close = settings.getByRole("button", { name: "Close dialog", exact: true });
+  await close.scrollIntoViewIfNeeded();
+  const closeBox = await close.boundingBox();
+  assert.ok(closeBox && closeBox.x >= panel.x && closeBox.x + closeBox.width <= panel.x + panel.width &&
+    closeBox.y >= panel.y && closeBox.y + closeBox.height <= panel.y + panel.height,
+    "The bottom Close control can scroll into view");
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "hidden" });
+  await trigger.and(page.locator(":focus")).waitFor();
+}
+
+async function verifyAdvancedJson(details, raw) {
+  await details.getByText("Original filename", { exact: true }).waitFor();
+  await details.getByText(originalName, { exact: true }).waitFor();
+  const advanced = details.locator(".viewer-advanced");
+  const summary = advanced.locator("summary").filter({ hasText: /^Advanced$/ });
+  await summary.waitFor();
+  const printed = advanced.locator("pre");
+  assert.equal(await advanced.getAttribute("open"), null, "Advanced starts collapsed");
+  assert.equal(await printed.isVisible(), false, "Collapsed metadata is hidden");
+  await summary.click();
+  await printed.waitFor();
+  await printed.locator('[data-json-token="key"]').first().waitFor();
+  const text = await printed.textContent();
+  assert.equal(text, raw, "Highlighting preserves the API's exact JSON text and indentation");
+  assert.deepEqual(JSON.parse(text), exifTool, "All complete ExifTool entries, and only those entries");
+  assert.equal(await printed.locator("strong").count(), 0, "Metadata markup stays plain text");
+  const numbers = await printed.locator('[data-json-token="number"]').allTextContents();
+  assert.ok(numbers.includes(integerLexeme) && numbers.includes(exponentLexeme),
+    "The original numbers are highlighted without rewriting them");
+
+  const presentation = await printed.evaluate(pre => {
+    const sidebar = pre.closest("#viewer-details");
+    const style = getComputedStyle(pre);
+    const colors = Object.fromEntries([...pre.querySelectorAll("[data-json-token]")].map(token =>
+      [token.dataset.jsonToken, getComputedStyle(token).color]));
+    return {
+      whitespace: style.whiteSpace,
+      font: style.fontFamily,
+      size: Number.parseFloat(style.fontSize),
+      sidebarSize: Number.parseFloat(getComputedStyle(sidebar).fontSize),
+      sidebarFits: sidebar.scrollWidth <= sidebar.clientWidth + 1,
+      hasHorizontalScroll: pre.scrollWidth > pre.clientWidth,
+      colors,
+    };
+  });
+  assert.equal(presentation.whitespace, "pre", "Long JSON lines keep their original line breaks");
+  assert.match(presentation.font, /monospace/i, "Advanced JSON uses a monospace font");
+  assert.ok(presentation.size < presentation.sidebarSize, "Advanced JSON is smaller than surrounding metadata");
+  assert.ok(presentation.sidebarFits && presentation.hasHorizontalScroll, "Long lines overflow only the JSON block");
+  assert.deepEqual(Object.keys(presentation.colors).sort(), ["boolean", "key", "null", "number", "punctuation", "string"]);
+  assert.ok(new Set(Object.values(presentation.colors)).size >= 3, "JSON syntax tokens have distinct colors");
+
+  await summary.focus();
+  await summary.press("Tab");
+  await printed.and(details.page().locator(":focus")).waitFor();
+  await printed.press("ArrowRight");
+  await details.page().waitForFunction(() => {
+    const focused = document.activeElement;
+    return focused?.matches(".viewer-advanced > pre") && focused.scrollLeft > 0;
+  }, undefined, { timeout: 3000 });
+  assert.equal(await printed.evaluate(pre => pre.closest("#viewer-details").scrollLeft), 0,
+    "Keyboard scrolling moves the JSON without scrolling the sidebar");
 }
 
 export async function verifyPortableSidecars(target, archive) {
@@ -66,9 +154,12 @@ export async function verifyPortableSidecars(target, archive) {
     Object.assign(report, { revision: build.revision, archive: path.basename(archive), archiveHash, archiveExtraction, executableHash: build.sha256 });
     const red = image("#ff0000");
     const green = image("#00ff00");
+    const sidecar = makeIndexSidecar(originalName, red, [exifTool[0], other, exifTool[1]])
+      .replace('"LargeInteger": ' + Number(integerLexeme), '"LargeInteger": ' + integerLexeme)
+      .replace('"Exponent": ' + Number(exponentLexeme), '"Exponent": ' + exponentLexeme);
     const files = new Map([
       [redFixture, red],
-      [redFixture + "_meta.json", makeIndexSidecar(originalName, red, [exifTool[0], other, exifTool[1]])],
+      [redFixture + "_meta.json", sidecar],
       [noExifFixture, green],
       [noExifFixture + "_meta.json", makeIndexSidecar(noExifName, green, [other])],
       [missingFixture, image("#ffff00")],
@@ -90,7 +181,7 @@ export async function verifyPortableSidecars(target, archive) {
     const channel = target === "windows-x64" ? "msedge" : "chrome";
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel }) });
     report.browser = { version: browser.version(), executable: executablePath ? path.basename(executablePath) : channel };
-    const page = await browser.newPage({ viewport: { width: 1360, height: 850 } });
+    const page = await browser.newPage({ viewport: wideViewport, colorScheme: "light" });
     page.setDefaultTimeout(10000);
     const external = new Set();
     await page.route("**/*", route => {
@@ -109,27 +200,35 @@ export async function verifyPortableSidecars(target, archive) {
     const detailButton = (name, label) => viewer(name).getByRole("button", { name: label, exact: true });
     const metadataResponse = () => page.waitForResponse(response => isMetadata(response.url()));
 
-    report.fixture = redFixture;
     await page.goto(address.href);
+    for (const viewport of [wideViewport, narrowViewport]) {
+      report.fixture = "Settings at " + viewport.width + "px";
+      await verifySettingsPosition(page, viewport);
+    }
+    report.checks.push("Settings opens near its trigger, fits wide and narrow windows, and supports keyboard activation, dismissal, and focus return");
+    await page.setViewportSize(wideViewport);
+    await page.waitForFunction(() => document.documentElement.classList.contains("bb-light"));
+
+    report.fixture = redFixture;
     await card(redFixture).click();
     assert.deepEqual(await pixel(viewer(redFixture).getByRole("img", { name: redFixture, exact: true })), [255, 0, 0, 255]);
     assert.equal(metadataRequests, 0, "Opening media without Details must not request a sidecar");
     const [valid] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
     assert.equal(valid.status(), 200, redFixture);
-    const activeSidebar = sidebar(redFixture);
-    await activeSidebar.getByText("Original filename", { exact: true }).waitFor();
-    await activeSidebar.getByText(originalName, { exact: true }).waitFor();
-    const advanced = activeSidebar.locator("details");
-    const summary = advanced.locator("summary").filter({ hasText: /^Advanced$/ });
-    await summary.waitFor();
-    const printed = advanced.locator("pre");
-    assert.equal(await advanced.getAttribute("open"), null, "Advanced starts collapsed");
-    assert.equal(await printed.isVisible(), false, "Collapsed metadata is hidden");
-    await summary.click();
-    await printed.waitFor();
-    assert.deepEqual(JSON.parse(await printed.textContent()), exifTool, "All complete ExifTool entries, and only those entries");
-    assert.equal(await printed.locator("strong").count(), 0, "Metadata markup stays plain text");
-    report.checks.push("Details-only fetch, original name, default-collapsed Advanced, and complete nested ExifTool records as text");
+    const { exifTool: raw } = await valid.json();
+    await verifyAdvancedJson(sidebar(redFixture), raw);
+    await detailButton(redFixture, "Close viewer").click();
+    await page.setViewportSize(narrowViewport);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("bb-light"));
+    report.fixture = redFixture + " at " + narrowViewport.width + "px";
+    await card(redFixture).click();
+    const [narrow] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
+    assert.equal(narrow.status(), 200, redFixture);
+    assert.equal((await narrow.json()).exifTool, raw, "Reopen returns the same exact ExifTool text");
+    await verifyAdvancedJson(sidebar(redFixture), raw);
+    report.checks.push("Details-only fetch and original filename. Advanced starts collapsed, preserves exact ExifTool text, and highlights and scrolls without wrapping in wide light and narrow dark layouts");
+    await page.setViewportSize(wideViewport);
 
     let previous = redFixture;
     for (const [name, expectedName] of [[noExifFixture, noExifName], [missingFixture], [malformedFixture], [unrelatedFixture]]) {
