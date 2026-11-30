@@ -15,6 +15,10 @@ const server = process.env.GALLERY_SITE_ORIGIN
 const selection=JSON.parse(await readFile(path.join(root,'.local/site-publication.json'),'utf8'));
 const publicModel=await createModel(root,selection.manifest,{releaseRecord:selection.releaseRecord});
 const currentVersion=publicModel.manifest.latest;
+const longArchitecture=publicModel.pages.find(entry=>entry.topic==='architecture'&&
+  entry.headings.filter(heading=>heading.level===2||heading.level===3).length>=4);
+const codePage=publicModel.pages.find(entry=>entry.version===currentVersion&&entry.html.includes('data-code-source'));
+assert.ok(longArchitecture && codePage, 'Site needs a long contents page and a current code example');
 async function assertLandingAvailability(page) {
   if (!publicModel.release) {
     assert.match(await page.locator('body').innerText(), /No packages have been published/);
@@ -127,7 +131,7 @@ try {
     'Theme preference persisted',
   );
   results.push('Skip-link focus, persisted theme and immediate reduced-motion scroll');
-  await go(`/docs/${currentVersion}/architecture/`);
+  await go(longArchitecture.route);
   const toc = page.getByRole('navigation', { name: 'Page contents', exact: true });
   const targets = await toc
     .locator('a')
@@ -149,7 +153,7 @@ try {
   await page.evaluate(() => document.querySelector('.bb-app-frame__scroll').scrollTo({ top: 0 }));
   await page.waitForTimeout(80);
   assert.equal(new URL(page.url()).hash, hash, 'Manual scroll must not mutate history');
-  await go(`/docs/${currentVersion}/architecture/` + targets[2].href);
+  await go(longArchitecture.route + targets[2].href);
   assert.ok(await page.locator(targets[2].href).isVisible());
   await toc.locator('a').last().click();
   await page.goBack();
@@ -210,7 +214,7 @@ try {
   assert.equal(await page.locator('dialog[open]').count(), 0, 'Fallback does not require opening navigation');
   results.push('Compact TOC keyboard dismissal and mobile version-scoped search navigation/fallback');
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await go(`/docs/${currentVersion}/metadata-and-sidecars/`);
+  await go(codePage.route);
   for (const theme of ['light', 'dark']) {
     await page.getByLabel('Reading theme').selectOption(theme);
     await scan('syntax-code-' + theme);
@@ -320,7 +324,7 @@ try {
       );
     }
   results.push(
-    'All four diagrams in both themes: intrinsic 16px labels, unique described SVG semantics and screenshots',
+    'All retained diagrams in both themes: intrinsic 16px labels, unique described SVG semantics and screenshots',
   );
   for (const route of model.pages.map((p) => p.route)) {
     await go(route);
@@ -393,7 +397,7 @@ try {
   await plain.goto(server.url + `/docs/${currentVersion}/architecture/`);
   assert.equal(await plain.locator('.diagram-output svg:visible').count(), 1);
   assert.ok(await plain.locator('.mermaid-source').count());
-  await plain.goto(server.url + `/docs/${currentVersion}/metadata-and-sidecars/`);
+  await plain.goto(server.url + codePage.route);
   assert.ok(await plain.locator('[data-code-source]').count());
   assert.equal(await plain.locator('[data-copy-code]:visible').count(), 0);
   await plain.goto(server.url);
@@ -410,7 +414,7 @@ try {
     viewport: { width: 1440, height: 1000 },
   });
   const motionPage = await moving.newPage();
-  await motionPage.goto(server.url + `/docs/${currentVersion}/architecture/`);
+  await motionPage.goto(server.url + longArchitecture.route);
   assert.equal(
     await motionPage.locator('.bb-app-frame__scroll').evaluate((el) => getComputedStyle(el).scrollBehavior),
     'smooth',

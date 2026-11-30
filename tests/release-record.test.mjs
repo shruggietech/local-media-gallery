@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateRelease,releaseDigest,attachGate,publishedView,parseReleaseRecord,canonical} from '../scripts/release-record.mjs';
+import {validateRelease,releaseDigest,attachGate,publishedView,parseReleaseRecord,canonical,artifactUrl} from '../scripts/release-record.mjs';
 import {candidateFixture,gateFixture,publicationFixture} from './fixtures/releases/record-fixture.mjs';
 test('Canonical candidate binds exact immutable rows and rejects corrupt identity',()=>{
  const record=candidateFixture();assert.equal(validateRelease(record,{allowFixture:true}).candidateId,releaseDigest(record));
@@ -24,10 +24,48 @@ test('Release JSON rejects duplicate members, invalid UTF8 and BOM bytes',()=>{c
 
 test('CI and execution elect the same predecessor for ordinary and repeat releases',async()=>{const {releasePredecessor}=await import('../scripts/release-record.mjs');assert.equal(releasePredecessor('1.0.1',{version:'1.0.0',previousVersion:'0.9.0'}),'1.0.0');assert.equal(releasePredecessor('1.0.1',{version:'1.0.1',previousVersion:'1.0.0'}),'1.0.0');assert.equal(releasePredecessor('1.0.0',null),null);});
 
-test('New release contract requires six direct product files and retains historical forms',()=>{
+test('Historical release contract requires six direct product files and retains older forms',()=>{
  const record=candidateFixture({version:'0.2.0'});assert.equal(record.version,'0.2.0');assert.equal(record.artifacts.length,6);
  assert.deepEqual(record.artifacts.filter(a=>a.role==='package').map(a=>a.format).sort(),['elf','exe','exe','mach-o','pkg','run'].sort());
  for(const row of record.artifacts){assert.equal(row.inventory.files,1);assert.ok(!row.name.includes('candidate'));}
  for(const mutate of [r=>r.artifacts[0].format='zip',r=>r.artifacts[0].inventory.files=2,r=>{const a=r.artifacts[0];a.name='candidate-'+a.name;a.url=a.url.replace(/[^/]+$/,a.name);}]){const r=structuredClone(record);mutate(r);r.candidateId=releaseDigest(r);assert.throws(()=>validateRelease(r,{allowFixture:true}));}
  assert.equal(candidateFixture().artifacts.filter(a=>a.role==='package').every(a=>['zip','dmg','deb','tar.gz'].includes(a.format)),true);
+});
+
+test('Portable publication elects exactly one Windows archive, one Linux archive, and their checksum file',()=>{
+ const historical=candidateFixture({version:'0.2.0'});
+ const {repository,source,documentation}=historical;
+ const version='0.4.0';
+ const asset=(name,format)=>({
+  name,format,bytes:'100',sha256:'c'.repeat(64),url:artifactUrl(repository,version,name),
+ });
+ const archive=(platform,format)=>({
+  ...asset(`local-media-gallery-${platform}-x64-v${version}.${format}`,format),
+  platform,role:'package',architecture:'x86_64',edition:'portable',
+ });
+ const record={
+  formatVersion:2,product:'local-media-gallery',state:'published',repository,version,previousVersion:'0.3.0',source,
+  documentation:{...documentation,version:'v'+version},
+  qualification:{runId:123,workflow:'Verified product release',runAttempt:1,
+   jobs:[{name:'portable-windows-x64',id:5},{name:'portable-linux-x64',id:6}]},
+  artifacts:[archive('linux','tar.gz'),archive('windows','zip'),{...asset('SHA256SUMS.txt','txt'),role:'checksums'}],
+ };
+ record.publication=publicationFixture(record);
+ record.candidateId=releaseDigest(record);
+ const view=publishedView(parseReleaseRecord(canonical(record)+'\n',{requirePublished:true}));
+ assert.deepEqual(view.artifacts.map(a=>[a.platform,a.delivery]),[['windows','archive'],['linux','archive']]);
+ assert.equal(view.checksums,artifactUrl(repository,version,'SHA256SUMS.txt'));
+ for(const mutate of [
+  r=>r.state='candidate',
+  r=>r.artifacts[0].platform='macos',
+  r=>r.artifacts[1].platform='linux',
+  r=>r.artifacts[2].url='https://elsewhere.example/SHA256SUMS.txt',
+  r=>r.publication.assets[0].sha256='0'.repeat(64),
+  r=>r.qualification.jobs[1].name='portable-macos-arm64',
+ ]){
+  const invalid=structuredClone(record);
+  mutate(invalid);
+  invalid.candidateId=releaseDigest(invalid);
+  assert.throws(()=>validateRelease(invalid,{requirePublished:true}));
+ }
 });
