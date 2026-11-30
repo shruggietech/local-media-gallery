@@ -45,6 +45,13 @@ h2 { font-family: var(--bb-typography-display-family); }
 .bb-dialog:has(.settings-body) > :is(h2, p) { margin: 0; }
 .bb-dialog:has(.settings-body) > button { justify-self: end; background: var(--lo-panel); color: var(--lo-fg); }
 .settings-body, .settings-preferences { display: grid; gap: var(--bb-spacing-control-block); }
+.settings-licenses > summary { min-block-size: var(--bb-interaction-target-minimum); align-content: center; cursor: pointer; }
+.settings-licenses > a { display: inline-flex; align-items: center; min-block-size: var(--bb-interaction-target-minimum); color: inherit; }
+.license-notice-text {
+  max-block-size: 40dvh; overflow: auto; margin: 0; padding: var(--bb-spacing-control-inline);
+  border: 1px solid var(--lo-border); border-radius: var(--lo-radius-small);
+  font-family: var(--lo-font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .settings-session { border-block-start: 1px solid var(--lo-border); padding-block-start: var(--bb-spacing-control-block); }
 .check-line { display: flex; align-items: center; gap: var(--lo-space-small); min-block-size: var(--bb-interaction-target-minimum); cursor: pointer; }
 .bb-app-frame .check-line input {

@@ -26,6 +26,34 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function LicenseNotices() {
+  const [notices, setNotices] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = async () => {
+    setFailed(false);
+    try {
+      const response = await fetch("/licenses.txt");
+      if (!response.ok) throw new Error("License notices unavailable");
+      setNotices(await response.text());
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  return <details className="settings-licenses" onToggle={event => {
+    if (event.currentTarget.open && notices === null) void load();
+  }}>
+    <summary>License notices</summary>
+    {notices === null
+      ? <p role="status">{failed ? "Could not load the license notices. Close and reopen this section to try again." : "Loading license notices…"}</p>
+      : <>
+        <pre className="license-notice-text" role="region" aria-label="License notice text" tabIndex={0}>{notices}</pre>
+        <a href="/licenses.txt" download="LocalMediaGallery-Licenses.txt">Save notices</a>
+      </>}
+  </details>;
+}
+
 function selectItems(assets: Asset[], config: Config, folder: string | null, query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = assets.filter((a) => {
@@ -274,6 +302,7 @@ export default function App() {
         </FormControls.Select>
       } />
     </div>
+    <LicenseNotices />
     <div className="settings-session">
       <Button variant="secondary" onClick={() => void quit()}>Quit Local Media Gallery</Button>
     </div>

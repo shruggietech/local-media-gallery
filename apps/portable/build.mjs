@@ -45,13 +45,13 @@ async function brandAssets() {
   await cp(path.join(source, "fonts/woff2"), path.join(target, "fonts/woff2"), { recursive: true });
 }
 
-async function moduleNotices(staging, packageDir, env) {
-  const to = path.join(packageDir, "Third-party");
-  await mkdir(to);
+async function moduleNotices(staging, env) {
+  const notices = new Map();
   const save = async (directory, name) => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (!entry.isFile() || !/^(?:license(?:\.(?:md|txt))?|copying|notice)$/i.test(entry.name)) continue;
-      await copyFile(path.join(directory, entry.name), path.join(to, name.replace(/[^a-zA-Z0-9.-]/g, "-") + "-" + entry.name));
+      const filename = name.replace(/[^a-zA-Z0-9.-]/g, "-") + "-" + entry.name;
+      if (!notices.has(filename)) notices.set(filename, await readFile(path.join(directory, entry.name)));
     }
   };
   const modules = command(go, ["list", "-mod=readonly", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}}|{{.Dir}}{{end}}{{end}}", "."], { cwd: staging, env });
@@ -72,7 +72,30 @@ async function moduleNotices(staging, packageDir, env) {
   }
   const goRoot = command(go, ["env", "GOROOT"], { cwd: staging }).trim();
   await save(goRoot, "go");
-  await cp(path.join(root, "brand", "kit", "fonts", "licenses"), path.join(to, "fonts"), { recursive: true });
+  const fonts = path.join(root, "brand", "kit", "fonts", "licenses");
+  for (const entry of await readdir(fonts, { withFileTypes: true })) {
+    if (entry.isFile()) notices.set("fonts/" + entry.name, await readFile(path.join(fonts, entry.name)));
+  }
+  return notices;
+}
+
+async function embedNotices(staging, notices) {
+  const sources = [
+    ["Local Media Gallery license", "LICENSE"],
+    ["Local Media Gallery attribution", "NOTICE"],
+    ["Shruggie Brand license", "brand/kit/LICENSE"],
+    ["Shruggie Brand attribution", "brand/kit/NOTICE"],
+    ["Brand asset terms", "brand/kit/LICENSE-BRAND.md"],
+  ];
+  const sections = await Promise.all(sources.map(async ([title, file]) => [title, await readFile(path.join(root, file))]));
+  for (const [file, bytes] of [...notices].sort(([left], [right]) => left.localeCompare(right, "en"))) {
+    sections.push([file, bytes]);
+  }
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const text = sections.map(([title, bytes]) =>
+    title + "\n" + "=".repeat(title.length) + "\n\n" + decoder.decode(bytes).replace(/\r\n?/g, "\n").trimEnd(),
+  ).join("\n\n");
+  await writeFile(path.join(staging, "ui", "dist", "licenses.txt"), text + "\n");
 }
 
 export async function build(selected) {
@@ -98,29 +121,38 @@ export async function build(selected) {
   const archives = [];
   for (const name of selected) {
     const target = targets[name];
+    const env = { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch };
     const packageDir = path.join(staging, name);
     const executable = path.join(packageDir, target.binary);
     await mkdir(path.dirname(executable), { recursive: true });
+    const notices = await moduleNotices(staging, env);
+    await embedNotices(staging, notices);
     const flags = "-s -w -X main.productVersion=" + productVersion + " -X main.sourceRevision=" + revision +
       (target.goos === "windows" ? " -H=windowsgui" : "");
     process.stdout.write(command(go, ["build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,
       "-o", executable, "."], {
-      cwd: staging, env: { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch },
+      cwd: staging, env,
     }));
-    await copyFile(path.join(app, "README.md"), path.join(packageDir, "README.md"));
-    for (const file of ["LICENSE", "NOTICE"]) await copyFile(path.join(root, file), path.join(packageDir, file));
-    await copyFile(path.join(root, "brand", "kit", "LICENSE-BRAND.md"), path.join(packageDir, "LICENSE-BRAND.md"));
-    await moduleNotices(staging, packageDir, { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch });
     const binaryHash = digest(await readFile(executable));
-    await writeFile(path.join(packageDir, "BUILD.json"), JSON.stringify({
+    const manifest = {
       version: productVersion, revision, target: name, executable: target.binary, sha256: binaryHash,
-    }, null, 2) + "\n", "utf8");
+    };
+    if (target.ext !== "zip") {
+      await copyFile(path.join(app, "README.md"), path.join(packageDir, "README.md"));
+      for (const file of ["LICENSE", "NOTICE"]) await copyFile(path.join(root, file), path.join(packageDir, file));
+      await copyFile(path.join(root, "brand", "kit", "LICENSE-BRAND.md"), path.join(packageDir, "LICENSE-BRAND.md"));
+      for (const [file, bytes] of notices) {
+        const destination = path.join(packageDir, "Third-party", file);
+        await mkdir(path.dirname(destination), { recursive: true });
+        await writeFile(destination, bytes);
+      }
+      await writeFile(path.join(packageDir, "BUILD.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
+    }
     const archive = "local-media-gallery-" + name + "-" + sha.slice(0, 12) + (dirty ? "-dirty" : "") + "." + target.ext;
     const archivePath = path.join(output, archive);
     if (target.ext === "zip") {
-      // A dot-root ZIP is empty to Windows Compressed Folders. List the entries instead.
-      const entries = (await readdir(packageDir)).sort();
-      command("tar", ["-acf", archivePath, "-C", packageDir, ...entries]);
+      // An explicit root member works with Windows Compressed Folders.
+      command("tar", ["-acf", archivePath, "-C", packageDir, target.binary]);
     } else if (process.platform === "win32") {
       // Windows staging does not preserve the executable mode required on Unix.
       command(process.env.LMG_PORTABLE_PYTHON || "python.exe", [path.join(app, "pack-unix.py"), packageDir, archivePath, target.binary]);
@@ -129,6 +161,10 @@ export async function build(selected) {
     }
     const archiveHash = digest(await readFile(archivePath));
     await writeFile(archivePath + ".sha256", archiveHash + "  " + archive + "\n", "utf8");
+    if (target.ext === "zip") {
+      const evidence = { ...manifest, archive, archiveHash };
+      await writeFile(path.join(output, "evidence-windows-x64-build.json"), JSON.stringify(evidence, null, 2) + "\n", "utf8");
+    }
     console.log(archivePath);
     archives.push(archivePath);
   }

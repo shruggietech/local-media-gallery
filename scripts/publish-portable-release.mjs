@@ -45,7 +45,24 @@ async function qualifiedPackage(target) {
   const hash = releaseHash(bytes);
   assert.equal(await readFile(archive + '.sha256', 'utf8'), hash + '  ' + filename + '\n', 'Worker archive checksum differs');
   const read = async name => (await entry(target, archive, name)).stdout;
-  const metadata = JSON.parse((await read('BUILD.json')).toString('utf8'));
+  let metadata;
+  if (target.platform === 'windows') {
+    const { stdout } = await runCommand('unzip', ['-Z1', archive]);
+    assert.equal(stdout.toString('utf8'), target.executable + '\n', 'Windows ZIP must contain only the executable at its root');
+    const build = await jsonFile(path.join(directory, 'evidence-' + target.target + '-build.json'));
+    const { archive: builtArchive, archiveHash, ...identity } = build;
+    assert.equal(builtArchive, filename);
+    assert.equal(archiveHash, hash);
+    metadata = identity;
+    const evidence = await jsonFile(path.join(directory, 'evidence-' + target.target + '-package.json'));
+    assert.deepEqual(evidence, {
+      target: target.target, result: 'pass', archive: filename, archiveHash: hash,
+      archiveExtraction: 'windows-compressed-folders', executable: target.executable,
+      executableHash: metadata.sha256, version: productVersion, revision,
+    }, 'Windows extraction and compiled identity evidence differ');
+  } else {
+    metadata = JSON.parse((await read('BUILD.json')).toString('utf8'));
+  }
   assert.deepEqual(metadata, {
     version: productVersion, revision, target: target.target, executable: target.executable,
     sha256: releaseHash(await read(target.executable)),

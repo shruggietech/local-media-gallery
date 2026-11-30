@@ -32,10 +32,10 @@ test('Historical release contract requires six direct product files and retains 
  assert.equal(candidateFixture().artifacts.filter(a=>a.role==='package').every(a=>['zip','dmg','deb','tar.gz'].includes(a.format)),true);
 });
 
-test('Portable publication elects exactly one Windows archive, one Linux archive, and their checksum file',()=>{
+for(const [version,previousVersion] of [['0.4.0','0.3.0'],['0.4.1','0.4.0']]){
+test(`Portable ${version} publication elects one Windows archive, one Linux archive, and their checksum file`,()=>{
  const historical=candidateFixture({version:'0.2.0'});
  const {repository,source,documentation}=historical;
- const version='0.4.0';
  const asset=(name,format)=>({
   name,format,bytes:'100',sha256:'c'.repeat(64),url:artifactUrl(repository,version,name),
  });
@@ -44,7 +44,7 @@ test('Portable publication elects exactly one Windows archive, one Linux archive
   platform,role:'package',architecture:'x86_64',edition:'portable',
  });
  const record={
-  formatVersion:2,product:'local-media-gallery',state:'published',repository,version,previousVersion:'0.3.0',source,
+  formatVersion:2,product:'local-media-gallery',state:'published',repository,version,previousVersion,source,
   documentation:{...documentation,version:'v'+version},
   qualification:{runId:123,workflow:'Verified product release',runAttempt:1,
    jobs:[{name:'portable-windows-x64',id:5},{name:'portable-linux-x64',id:6}]},
@@ -69,3 +69,4 @@ test('Portable publication elects exactly one Windows archive, one Linux archive
   assert.throws(()=>validateRelease(invalid,{requirePublished:true}));
  }
 });
+}

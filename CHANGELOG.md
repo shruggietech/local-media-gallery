@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.1]
+
+### Fixed
+
+- Extract the Windows ZIP to a single file, `LocalMediaGallery.exe`.
+  Read or save the license notices from Settings in the gallery.
+
 ## [0.4.0]
 
 Publication availability and its timestamp are established by the matching verified GitHub Release.

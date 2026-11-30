@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import Ajv from 'ajv/dist/2020.js';
 import {validateProductVersion} from './product-version.mjs';
@@ -21,7 +22,15 @@ export function productArtifactFormat(version,platform,edition){
 }
 const ajv=new Ajv({allErrors:true,strict:true,ownProperties:true}).addKeyword('x-release-version');ajv.addFormat('date-time',value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(value)&&Number.isFinite(Date.parse(value)));
 const validate=ajv.compile(JSON.parse(await readFile(new URL('../schemas/v0.3.0/release-record.schema.json',import.meta.url),'utf8')));
-const validatePortable=ajv.compile(JSON.parse(await readFile(new URL('../schemas/v0.4.0/release-record.schema.json',import.meta.url),'utf8')));
+const portableValidators=new Map();
+function portableValidator(version){
+ if(!portableValidators.has(version)){
+  const schema=JSON.parse(readFileSync(new URL(`../schemas/v${version}/release-record.schema.json`,import.meta.url),'utf8'));
+  assert.equal(schema['x-release-version'],version,'Portable release schema version mismatch');
+  portableValidators.set(version,ajv.compile(schema));
+ }
+ return portableValidators.get(version);
+}
 const unique=(items,message)=>assert.equal(new Set(items).size,items.length,message);
 const portableTargets = [
  {platform:'windows',format:'zip',job:'portable-windows-x64'},
@@ -29,9 +38,10 @@ const portableTargets = [
 ];
 
 function validatePortableRelease(record) {
+ const version=validateProductVersion(record.version);
+ const validatePortable=portableValidator(version);
  assert.ok(validatePortable(record),'Invalid portable release record: '+ajv.errorsText(validatePortable.errors));
- const {version,previousVersion,repository,source,qualification,artifacts,documentation,publication}=record;
- validateProductVersion(version);
+ const {previousVersion,repository,source,qualification,artifacts,documentation,publication}=record;
  const [major,minor]=version.split('.').map(BigInt);
  assert.ok(major>0n||minor>=4n,'Portable release record predates the portable product');
  if(previousVersion!==null){
