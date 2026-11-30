@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//go:build !windows && !darwin
+//go:build linux
 
 package main
 
@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Uses whichever desktop dialog helper is installed; otherwise the UI's built-in browser is used.
+// The caller keeps the typed folder field available when neither helper is installed.
 func pickFolder(ctx context.Context, initial string) (string, error) {
 	var cmd *exec.Cmd
 	if p, err := exec.LookPath("zenity"); err == nil {

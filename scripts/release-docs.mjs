@@ -18,7 +18,15 @@ export async function snapshotInventory(base,snapshot){
  const files=[];for(const directory of [snapshot.source,'schemas/'+snapshot.version,'site/snapshots/'+snapshot.version]){try{files.push(...await fileInventory(base,directory));}catch(e){if(e.code==='ENOENT'&&directory.startsWith('site/'))continue;throw e;}}
  files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);assert.ok(files.length);return {version:snapshot.version,snapshot:structuredClone(snapshot),files,sha256:releaseHash({snapshot,files})};
 }
-function glossaryRows(text){return text.split('\n').filter(s=>s.startsWith('|')&&!/^\|[ -]+\|/.test(s)&&!s.startsWith('| Term |')).map(line=>{const cells=line.split('|').slice(1,-1).map(x=>x.trim());return {term:cells[0],definition:cells[1],references:cells.slice(2).join('|')};});}
+function glossaryRows(text){
+ return text.split('\n').filter(line=>line.startsWith('|')&&!/^\|[ -]+\|/.test(line)&&!line.startsWith('| Term |')).map(line=>{
+  const [term,meaning,...references]=line.split('|').slice(1,-1).map(cell=>cell.trim());
+  if(references.length)return {term,definition:meaning,references:references.join('|')};
+  const firstLink=meaning?.search(/\[[^\]\n]+\]\(/)??-1;
+  return firstLink<0?{term,definition:meaning,references:''}:
+   {term,definition:meaning.slice(0,firstLink).trim(),references:meaning.slice(firstLink)};
+ });
+}
 export function validateVocabularyReview(review,inventory){
  assert.equal(review.version,inventory.version);assert.equal(review.inventorySha256,inventory.sha256,'Stale vocabulary review');assert.match(review.reviewedAt,/^\d{4}-\d\d-\d\d$/);assert.ok(Number.isFinite(Date.parse(review.reviewedAt)));assert.ok(review.reviewer?.trim()&&review.notes?.trim());assert.ok(review.terms?.length);assert.equal(new Set(review.terms.map(t=>t.term)).size,review.terms.length);for(const row of review.terms){assert.ok(row.term&&row.definition&&/\]\((?!https?:)[^)]+\)/.test(row.references),'Definition and local usage required');if(review.major)assert.match(row.references,/\]\(https:\/\/[^)]+\)/,'Major refresh requires primary reference for every term');}return review;
 }

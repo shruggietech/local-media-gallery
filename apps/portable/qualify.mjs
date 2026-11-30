@@ -7,7 +7,9 @@ import { app, build, command, hostTarget, output } from "./build.mjs";
 import { smoke } from "./smoke.mjs";
 
 const target = process.argv[2] || hostTarget;
+const packageOnly = process.argv[3] === "--package-only";
 assert.equal(target, hostTarget, "The runner must match the candidate target.");
+assert.ok(!packageOnly || target === "windows-x64", "Package-only qualification is for Windows.");
 await mkdir(output, { recursive: true });
 const now = new Date().toISOString();
 const started = performance.now();
@@ -27,12 +29,7 @@ try {
   const [archive] = await build([target]);
   const checks = [];
   const hosted = process.env.GITHUB_ACTIONS === "true";
-  if (hosted && target === "macos-arm64") {
-    checks.push(() => command(process.execPath, [
-      path.join(app, "verify-macos-finder.mjs"), archive, path.join(output, "evidence-" + target),
-    ]));
-  }
-  checks.push(() => smoke(target, archive));
+  if (!packageOnly) checks.push(() => smoke(target, archive));
   if (hosted && target === "linux-x64") {
     checks.push(() => command("xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24",
       process.execPath, path.join(app, "verify-linux-launch.mjs"), archive,
@@ -56,7 +53,8 @@ try {
   await writeFile(path.join(output, "evidence-" + target + "-timing.json"), JSON.stringify({
     preparationStarted: preparationStart, qualificationStarted: now, finished,
     preparationSeconds: (Date.parse(now) - Date.parse(preparationStart)) / 1000,
-    qualificationSeconds: seconds, combinedSeconds: (Date.parse(finished) - Date.parse(preparationStart)) / 1000, targetSeconds: 660, hardLimitSeconds: 900, reserveSeconds: 15,
+    qualificationSeconds: seconds, combinedSeconds: (Date.parse(finished) - Date.parse(preparationStart)) / 1000,
+    targetSeconds: 660, hardLimitSeconds: 900, reserveSeconds: 15, packageOnly,
   }, null, 2) + "\n").catch(() => {});
   if (seconds > 660) console.warn("Qualification exceeded its advisory target.");
   if (seconds > 900) throw new Error("Qualification exceeded its hard limit.");

@@ -1,0 +1,45 @@
+name: Portable website verification
+
+on:
+  workflow_call:
+    inputs:
+      phase:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      GALLERY_SITE_BROWSER: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.11.0
+          cache: npm
+      - run: npm ci
+      - name: Prepare Chrome
+        run: |
+          if ! test -x "$GALLERY_SITE_BROWSER"; then npx playwright install chrome; fi
+          "$GALLERY_SITE_BROWSER" --version
+      - name: Verify documentation rendering, navigation and release links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE_PHASE: ${{ inputs.phase }}
+        run: node scripts/qualify-portable-site.mjs "$SITE_PHASE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: portable-site-check-${{ inputs.phase }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            .local/site-artifact.json
+            .local/portable-site-evidence.json
+          if-no-files-found: warn

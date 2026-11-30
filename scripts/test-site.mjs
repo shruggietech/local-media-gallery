@@ -17,11 +17,15 @@ const publicModel=await createModel(root,selection.manifest,{releaseRecord:selec
 const currentVersion=publicModel.manifest.latest;
 async function assertLandingAvailability(page) {
   if (!publicModel.release) {
-    assert.match(await page.locator('body').innerText(), /No installable Full or Lite packages/);
+    assert.match(await page.locator('body').innerText(), /No packages have been published/);
     return;
   }
   const links = await page.locator('a[href]').evaluateAll(nodes => nodes.map(node => node.href));
   for (const asset of publicModel.release.artifacts) assert.ok(links.includes(asset.url), 'Missing published package ' + asset.filename);
+  if (publicModel.release.checksums) {
+    assert.ok(links.includes(publicModel.release.checksums), 'Missing release archive checksums');
+    assert.deepEqual(await page.locator('[data-delivery]').allTextContents(), ['Windows x64 ZIP','Linux x64 tar.gz']);
+  }
 }
 const live = Boolean(process.env.GALLERY_SITE_ORIGIN);
 if (live) assert.equal(server.url, 'https://localmedia.gallery', 'Unexpected live acceptance origin');

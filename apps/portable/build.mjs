@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { productVersion } from "../../scripts/product-version.mjs";
 
 export const app = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(app, "../..");
@@ -16,13 +17,9 @@ const resolveWeb = createRequire(path.join(web, "package.json"));
 export const targets = {
   "windows-x64": { goos: "windows", goarch: "amd64", ext: "zip", binary: "LocalMediaGallery.exe" },
   "linux-x64": { goos: "linux", goarch: "amd64", ext: "tar.gz", binary: "LocalMediaGallery" },
-  "macos-arm64": {
-    goos: "darwin", goarch: "arm64", ext: "tar.gz",
-    binary: "LocalMediaGallery.app/Contents/MacOS/LocalMediaGallery",
-  },
 };
 
-export const hostTarget = { "win32-x64": "windows-x64", "linux-x64": "linux-x64", "darwin-arm64": "macos-arm64" }[process.platform + "-" + process.arch];
+export const hostTarget = { "win32-x64": "windows-x64", "linux-x64": "linux-x64" }[process.platform + "-" + process.arch];
 
 export function command(file, argv, options = {}) {
   const result = spawnSync(file, argv, { cwd: root, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8",
@@ -79,7 +76,10 @@ async function moduleNotices(staging, packageDir, env) {
 }
 
 export async function build(selected) {
-  if (selected.length === 0 || selected.some(target => !targets[target])) throw new Error("Choose native, all, windows-x64, linux-x64, or macos-arm64.");
+  if (!hostTarget) throw new Error("Build on Windows x64 or Linux x64.");
+  if (selected.length === 0 || selected.some(target => !Object.hasOwn(targets, target))) {
+    throw new Error("Choose native, all, windows-x64, or linux-x64.");
+  }
   const sha = command("git", ["rev-parse", "HEAD"]).trim();
   const dirty = command("git", ["status", "--porcelain"]).trim() !== "";
   const revision = sha + (dirty ? "-dirty" : "");
@@ -101,26 +101,19 @@ export async function build(selected) {
     const packageDir = path.join(staging, name);
     const executable = path.join(packageDir, target.binary);
     await mkdir(path.dirname(executable), { recursive: true });
-    const flags = "-s -w -X main.sourceRevision=" + revision + (target.goos === "windows" ? " -H=windowsgui" : "");
+    const flags = "-s -w -X main.productVersion=" + productVersion + " -X main.sourceRevision=" + revision +
+      (target.goos === "windows" ? " -H=windowsgui" : "");
     process.stdout.write(command(go, ["build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,
       "-o", executable, "."], {
       cwd: staging, env: { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch },
     }));
-    if (target.goos === "darwin") {
-      const contents = path.dirname(path.dirname(executable));
-      const resources = path.join(contents, "Resources");
-      await mkdir(resources);
-      await copyFile(path.join(app, "macos-info.plist"), path.join(contents, "Info.plist"));
-      await copyFile(path.join(root, "brand", "kit", "icons", "apple", "macos", "AppIcon.icns"),
-        path.join(resources, "AppIcon.icns"));
-    }
     await copyFile(path.join(app, "README.md"), path.join(packageDir, "README.md"));
     for (const file of ["LICENSE", "NOTICE"]) await copyFile(path.join(root, file), path.join(packageDir, file));
     await copyFile(path.join(root, "brand", "kit", "LICENSE-BRAND.md"), path.join(packageDir, "LICENSE-BRAND.md"));
     await moduleNotices(staging, packageDir, { ...buildEnv, GOOS: target.goos, GOARCH: target.goarch });
     const binaryHash = digest(await readFile(executable));
     await writeFile(path.join(packageDir, "BUILD.json"), JSON.stringify({
-      revision, target: name, executable: target.binary, sha256: binaryHash,
+      version: productVersion, revision, target: name, executable: target.binary, sha256: binaryHash,
     }, null, 2) + "\n", "utf8");
     const archive = "local-media-gallery-" + name + "-" + sha.slice(0, 12) + (dirty ? "-dirty" : "") + "." + target.ext;
     const archivePath = path.join(output, archive);

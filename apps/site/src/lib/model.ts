@@ -24,6 +24,6 @@ type Artifact = {
 export type SiteModel = {
   manifest: { latest: string; snapshots: Snapshot[] };
   pages: Page[];
-  release: { version: string; artifacts: Artifact[] } | null;
+  release: { version: string; artifacts: Artifact[]; checksums?: string; releaseUrl?: string } | null;
 };
 export const model = generated as SiteModel;

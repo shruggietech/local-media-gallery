@@ -14,11 +14,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 )
 
+var productVersion = "development"
 var sourceRevision = "working-tree"
 
 //go:embed all:ui/dist
@@ -33,7 +33,7 @@ func main() {
 	}
 	flag.Parse()
 	if *version {
-		fmt.Println("Local Media Gallery portable candidate", sourceRevision)
+		fmt.Println("Local Media Gallery", productVersion, sourceRevision)
 		return
 	}
 	if flag.NArg() > 1 {
@@ -46,24 +46,11 @@ func main() {
 		if err != nil {
 			exit(err, *noOpen)
 		}
-		folder = initialGalleryFolder(exe)
+		folder = filepath.Dir(exe)
 	}
 	if err := run(folder, *noOpen); err != nil {
 		exit(err, *noOpen)
 	}
-}
-
-func initialGalleryFolder(executable string) string {
-	directory := filepath.Dir(executable)
-	if runtime.GOOS == "darwin" && filepath.Base(directory) == "MacOS" {
-		contents := filepath.Dir(directory)
-		bundle := filepath.Dir(contents)
-		if filepath.Base(contents) == "Contents" && filepath.Ext(bundle) == ".app" {
-			// Finder starts the executable inside the bundle. Browse beside the app.
-			return filepath.Dir(bundle)
-		}
-	}
-	return directory
 }
 
 func run(folder string, noOpen bool) error {

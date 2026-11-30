@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { Resvg } from "@resvg/resvg-js";
+import { productVersion } from "../../scripts/product-version.mjs";
 import { app, command, digest, hostTarget, output, root, targets } from "./build.mjs";
 
 export const terminal = child => new Promise((resolve, reject) => {
@@ -102,6 +103,7 @@ export async function extractPortable(target, archive, primary) {
   const build = JSON.parse(await readFile(path.join(primary, "BUILD.json"), "utf8"));
   assert.equal(build.target, target);
   assert.equal(build.executable, targets[target].binary);
+  assert.equal(build.version, productVersion);
   const executable = path.join(primary, build.executable);
   assert.equal(digest(await readFile(executable)), build.sha256);
   if (process.env.GITHUB_SHA) assert.equal(build.revision, process.env.GITHUB_SHA);
@@ -117,7 +119,7 @@ export async function smoke(target, archive) {
   await mkdir(screenshots, { recursive: true });
   await Promise.all([secondary, profile].map(dir => mkdir(dir)));
   const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, primary);
-  assert.equal(command(executable, ["--version"]).trim().split(" ").at(-1), build.revision);
+  assert.equal(command(executable, ["--version"]).trim(), `Local Media Gallery ${build.version} ${build.revision}`);
 
   const nested = path.join(primary, "Nested space", "Café");
   await mkdir(nested, { recursive: true });
@@ -242,7 +244,7 @@ export async function smoke(target, archive) {
     const former = before.assets.find(item => item.path.endsWith("/red.png"));
     const formerPath = "/media/" + [before.generation, former.id, former.revision].join("/");
     assert.equal((await context.request.get(url.origin + formerPath)).status(), 200);
-    const privateDir = process.platform === "darwin" ? path.join(profile, "Library", "Application Support") : profile;
+    const privateDir = profile;
     const appState = path.join(privateDir, "local-media-gallery-portable");
     const [galleryState] = await readdir(appState);
     const database = new DatabaseSync(path.join(appState, galleryState, "gallery.sqlite"));

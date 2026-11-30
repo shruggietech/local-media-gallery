@@ -12,6 +12,11 @@ export function validateProductVersion(value,{windows=false}={}){
 export async function readProductVersion(base=repository,options={}){
  const version=validateProductVersion((await readFile(path.join(base,'VERSION'),'utf8')).trim(),options);
  const pkg=JSON.parse(await readFile(path.join(base,'package.json'),'utf8'));assert.equal(pkg.version,version,'Package product version differs from VERSION');
+ if(pkg.workspaces?.includes('apps/portable/web')){
+  const portable=JSON.parse(await readFile(path.join(base,'apps/portable/web/package.json'),'utf8'));
+  assert.equal(portable.version,version,'Portable product version differs from VERSION');
+  return version;
+ }
  const cargo=await readFile(path.join(base,'Cargo.toml'),'utf8');const section=cargo.match(/^\[workspace\.package\]\s*\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)?.[1];assert.equal(section?.match(/^version\s*=\s*"([^"]+)"/m)?.[1],version,'Workspace product version differs from VERSION');
  const native=JSON.parse(await readFile(path.join(base,'apps/gallery/src-tauri/tauri.conf.json'),'utf8'));assert.equal(native.version,version,'Native product version differs from VERSION');
  return version;

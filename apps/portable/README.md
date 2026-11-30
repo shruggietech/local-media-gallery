@@ -1,4 +1,4 @@
-# Local Media Gallery portable candidate
+# Local Media Gallery portable package
 
 Browse local photos and videos in a folder and its subfolders. The gallery
 uses a dedicated app window in an installed Microsoft Edge, Google Chrome,
@@ -25,8 +25,8 @@ rediscover it on another computer. Select **Settings → Quit Local Media
 Gallery** to stop the local host. Closing the app window also allows the
 host to stop after sustained inactivity.
 
-`BUILD.json` identifies the exact source and executable digest. The
-adjacent SHA-256 file covers the archive.
+`BUILD.json` identifies the app version, source revision and executable
+digest. The release's `SHA256SUMS` file covers each portable archive.
 
 ## Maintainer commands
 
@@ -34,7 +34,3 @@ Run `npm ci` and `node apps/portable/build.mjs native` on the target host
 to build its archive. The build uses Go 1.26.11 and the host's tar tool.
 After installing Playwright Chromium, run `node apps/portable/qualify.mjs`
 on the target host for the extracted-archive smoke test.
-
-The Apple Silicon build remains available for development. On macOS 15.8.2,
-Finder blocked the downloaded unsigned app, and System Settings offered no
-per-app approval. The portable release targets Windows and Linux.

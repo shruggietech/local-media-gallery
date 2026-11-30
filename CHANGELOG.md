@@ -4,15 +4,33 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
-- Add a portable Go and static Next.js gallery candidate with recursive browsing, direct search and view controls, and per-gallery private state. On 2026-11-24, choose a single portable distribution per target and qualify the successor independently of the published v0.3.0 release.
-- On 2026-11-29, focus the portable handoff on one Windows x64 ZIP. Open the
-  gallery in a dedicated window using an installed browser, let the gallery
-  host own shutdown, and remove the logo from the gallery toolbar.
-- Group portable gallery controls by task and use consistent hit targets.
-  Keep folder navigation and viewer controls accessible in narrow windows.
-- Build one portable archive per platform, with a Finder app bundle on
-  Apple Silicon. Record Ubuntu desktop launch and unsigned macOS first-open
-  behavior in the hosted candidate checks.
+## [0.4.0]
+
+Publication availability and its timestamp are established by the matching verified GitHub Release.
+
+### Highlights
+
+- Ship one portable Windows x64 ZIP and one Linux x64 tar.gz. The extracted
+  executable opens the gallery in a dedicated window of a supported installed
+  browser.
+- Browse local images and videos recursively with search, folder navigation,
+  grid, tiled and list views, favorites, and refresh. Keep gallery state in
+  a private per-device profile.
+- Group controls by task, remove the toolbar logo, and retain keyboard
+  navigation in the gallery and media viewer.
+
+### Breaking changes
+
+- The portable gallery replaces the Full and Lite installers. It uses a new
+  private profile for preferences and favorites. Existing media folders can
+  be opened directly.
+- macOS support ends with this release. No macOS package is produced.
+
+### Changed
+
+- Align the executable identity, download manifests, website, and versioned
+  documentation and schema at v0.4.0. Prior release pages and downloads remain
+  accessible by version.
 
 ## [0.3.0]
 
