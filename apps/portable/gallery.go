@@ -23,32 +23,34 @@ import (
 )
 
 type config struct {
-	View              string `json:"view"`
-	GridSize          int    `json:"gridSize"`
-	TileColumns       int    `json:"tileColumns"`
-	ListSize          int    `json:"listSize"`
-	SortKey           string `json:"sortKey"`
-	SortDir           string `json:"sortDir"`
-	Kind              string `json:"kind"`
-	Theme             string `json:"theme"`
-	ShowNames         bool   `json:"showNames"`
-	Fit               string `json:"fit"`
-	StretchToFill     bool   `json:"stretchToFill"`
-	RepeatShortVideos bool   `json:"repeatShortVideos"`
+	View                  string `json:"view"`
+	GridSize              int    `json:"gridSize"`
+	TileColumns           int    `json:"tileColumns"`
+	ListSize              int    `json:"listSize"`
+	SortKey               string `json:"sortKey"`
+	SortDir               string `json:"sortDir"`
+	Kind                  string `json:"kind"`
+	Theme                 string `json:"theme"`
+	ShowNames             bool   `json:"showNames"`
+	Fit                   string `json:"fit"`
+	StretchToFill         bool   `json:"stretchToFill"`
+	RepeatShortVideos     bool   `json:"repeatShortVideos"`
+	DisplayAnimatedImages bool   `json:"displayAnimatedImages"`
 }
 
 func defaultConfig() config {
 	return config{
-		View:              "tiled",
-		GridSize:          220,
-		ListSize:          56,
-		SortKey:           "name",
-		SortDir:           "asc",
-		Kind:              "all",
-		Theme:             "system",
-		Fit:               "cover",
-		StretchToFill:     true,
-		RepeatShortVideos: true,
+		View:                  "tiled",
+		GridSize:              220,
+		ListSize:              56,
+		SortKey:               "name",
+		SortDir:               "asc",
+		Kind:                  "all",
+		Theme:                 "system",
+		Fit:                   "cover",
+		StretchToFill:         true,
+		RepeatShortVideos:     true,
+		DisplayAnimatedImages: true,
 	}
 }
 
@@ -264,7 +266,7 @@ func (g *gallery) finishScopedScan(ctx context.Context, items []asset) error {
 
 var mediaTypes = map[string]string{
 	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jfif": "image/jpeg",
-	".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+	".png": "image/png", ".apng": "image/apng", ".gif": "image/gif", ".webp": "image/webp",
 	".avif": "image/avif", ".heic": "image/heic", ".bmp": "image/bmp", ".tiff": "image/tiff", ".tif": "image/tiff",
 	".svg": "image/svg+xml", ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
 	".webm": "video/webm", ".ogv": "video/ogg", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
@@ -408,7 +410,7 @@ func (g *gallery) updateConfig(patch json.RawMessage) (config, error) {
 	for key, field := range fields {
 		switch key {
 		case "view", "gridSize", "tileColumns", "listSize", "sortKey", "sortDir",
-			"kind", "theme", "showNames", "fit", "stretchToFill", "repeatShortVideos":
+			"kind", "theme", "showNames", "fit", "stretchToFill", "repeatShortVideos", "displayAnimatedImages":
 		default:
 			return g.cfg, errors.New("invalid gallery setting: " + key)
 		}

@@ -56,7 +56,7 @@ jobs:
           if ! test -x /usr/bin/google-chrome; then npx playwright install chrome; fi
           /usr/bin/google-chrome --version
           echo "LMG_PORTABLE_TEST_BROWSER=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - name: Qualify Windows packaging
+      - name: Qualify Windows package, startup and media
         if: runner.os == 'Windows'
         run: node apps/portable/qualify.mjs windows-x64 --package-only
       - name: Qualify Ubuntu archive and desktop launch

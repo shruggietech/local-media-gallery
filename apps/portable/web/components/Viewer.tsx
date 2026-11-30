@@ -7,6 +7,7 @@ import { IconButton } from "@brand/web/react/server";
 import { assetKey, mediaUrl } from "@/lib/api";
 import { wrapDialogTab } from "@/lib/dialog";
 import { fmtDateTime, fmtDur, fmtSize } from "@/lib/format";
+import { usePreview } from "@/lib/thumbnail";
 import type { Asset, MediaFacts } from "@/lib/types";
 import Icon from "./Icon";
 
@@ -14,6 +15,7 @@ interface Props {
   asset: Asset;
   stretchToFill: boolean;
   repeatShortVideos: boolean;
+  displayAnimatedImages: boolean;
   isLoop: boolean;
   position: number;
   count: number;
@@ -32,7 +34,9 @@ function canSeekWithin(video: HTMLVideoElement) {
   return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
 }
 
-export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop, position, count, previous, next, close, favorite, facts }: Props) {
+export default function Viewer({
+  asset, stretchToFill, repeatShortVideos, displayAnimatedImages, isLoop, position, count, previous, next, close, favorite, facts,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -41,6 +45,7 @@ export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop
   const [media, setMedia] = useState(() => initialMediaState(key));
   if (media.key !== key) setMedia(initialMediaState(key));
   const isVideo = asset.kind === 1;
+  const picture = usePreview(asset, facts, displayAnimatedImages, true);
   const hasDimensions = asset.w > 0 && asset.h > 0;
   const zoomable = (!isVideo || isLoop) && hasDimensions && !media.failed;
   const zoomedIn = media.scaleStep > 0 && zoomable;
@@ -120,7 +125,7 @@ export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop
     <div className={info ? "viewer-body viewer-body--with-details" : "viewer-body"}>
       <div className="viewer-stage" ref={stageRef} tabIndex={zoomedIn ? 0 : undefined}
         role={zoomedIn ? "region" : undefined} aria-label={zoomedIn ? "Zoomed media" : undefined}>
-        {media.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
+        {media.failed || picture.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
           : isVideo ? <video className={mediaClass} style={mediaStyle} key={key} ref={videoRef} controls autoPlay playsInline src={mediaUrl(asset)}
             loop={repeatShortVideos && media.shortVideo}
             onError={markFailed}
@@ -132,10 +137,10 @@ export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop
               syncVideoState(v);
               facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
             }} />
-          : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
+          : picture.url && <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={picture.url} draggable={false}
             onError={markFailed} onLoad={e => {
               const img = e.currentTarget;
-              facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
+              if (!img.src.startsWith("blob:")) facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
             }} />}
       </div>
       <aside className="viewer-info" id="viewer-details" aria-label="Media details" tabIndex={0} hidden={!info}>

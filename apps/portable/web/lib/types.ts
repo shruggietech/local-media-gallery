@@ -16,6 +16,7 @@ export interface Config {
   fit: "cover" | "contain";
   stretchToFill: boolean;
   repeatShortVideos: boolean;
+  displayAnimatedImages: boolean;
 }
 
 export interface ScanStatus {

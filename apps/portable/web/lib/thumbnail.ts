@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from "react";
 import { assetKey, mediaUrl } from "./api";
+import { inspectImageMotion, isAnimationCandidate } from "./image-animation";
 import type { Asset, MediaFacts } from "./types";
 
 interface Preview {
@@ -8,14 +9,24 @@ interface Preview {
   facts: MediaFacts;
 }
 
+type PreviewMode = "thumbnail" | "animation" | "frozen-thumbnail" | "frozen-viewer";
+type PreviewResult = Preview | "original" | null;
+
+interface PreviewSource {
+  url: string | null;
+  failed: boolean;
+}
+
 interface Job {
   asset: Asset;
+  key: string;
+  mode: PreviewMode;
   signal: AbortSignal;
-  resolve: (value: Preview | null) => void;
+  resolve: (value: PreviewResult) => void;
 }
 
 const queue: Job[] = [];
-const cache = new Map<string, Preview>();
+const cache = new Map<string, Preview | "original">();
 let active = 0;
 
 function acquireFrame(item: Asset, signal: AbortSignal): Promise<Preview | null> {
@@ -70,6 +81,30 @@ function acquireFrame(item: Asset, signal: AbortSignal): Promise<Preview | null>
   });
 }
 
+function needsThumbnail(asset: Asset) {
+  return asset.kind === 1 || (asset.size > 192 * 1024 && asset.ext !== "svg");
+}
+
+function previewMode(asset: Asset, displayAnimatedImages: boolean, viewer: boolean): PreviewMode | null {
+  const candidate = isAnimationCandidate(asset);
+  if (candidate && !displayAnimatedImages) return viewer ? "frozen-viewer" : "frozen-thumbnail";
+  if (viewer || !needsThumbnail(asset)) return null;
+  return candidate ? "animation" : "thumbnail";
+}
+
+async function acquirePreview(asset: Asset, mode: PreviewMode, signal: AbortSignal): Promise<PreviewResult> {
+  if (mode === "thumbnail") return acquireFrame(asset, signal);
+  const freeze = mode !== "animation";
+  const inspected = await inspectImageMotion(asset, freeze, signal, mode === "frozen-viewer" ? undefined : 512);
+  if (signal.aborted) return null;
+  if (inspected.kind === "static") {
+    if (mode === "frozen-viewer" || !needsThumbnail(asset)) return "original";
+    return (await acquireFrame(asset, signal)) ?? "original";
+  }
+  if (!freeze) return "original";
+  return inspected.frame && inspected.facts ? { image: inspected.frame, facts: inspected.facts } : null;
+}
+
 function pump() {
   while (active < 2 && queue.length > 0) {
     const job = queue.pop()!;
@@ -78,12 +113,14 @@ function pump() {
       continue;
     }
     active++;
-    void acquireFrame(job.asset, job.signal).then((result) => {
-      if (result) {
+    void acquirePreview(job.asset, job.mode, job.signal).then((result) => {
+      if (result && !job.signal.aborted && job.mode !== "frozen-viewer") {
         if (cache.size >= 192) cache.delete(cache.keys().next().value!);
-        cache.set(assetKey(job.asset), result);
+        cache.set(job.key, result);
       }
       job.resolve(result);
+    }).catch(() => {
+      job.resolve(null);
     }).finally(() => {
       active--;
       pump();
@@ -91,39 +128,45 @@ function pump() {
   }
 }
 
-function requestPreview(asset: Asset, signal: AbortSignal): Promise<Preview | null> {
-  const found = cache.get(assetKey(asset));
+function requestPreview(asset: Asset, mode: PreviewMode, key: string, signal: AbortSignal): Promise<PreviewResult> {
+  const found = cache.get(key);
   if (found) return Promise.resolve(found);
   return new Promise((resolve) => {
-    queue.push({ asset, signal, resolve });
+    queue.push({ asset, key, mode, signal, resolve });
     pump();
   });
 }
 
-export function usePreview(asset: Asset, onFacts: (asset: Asset, facts: MediaFacts) => void) {
-  const key = assetKey(asset);
-  const needsPreview = asset.kind === 1 || asset.size > 192 * 1024 && asset.ext !== "svg";
-  const [preview, setPreview] = useState<{ key: string; url: string } | null>(null);
+const pendingSource: PreviewSource = { url: null, failed: false };
+
+export function usePreview(
+  asset: Asset, onFacts: (asset: Asset, facts: MediaFacts) => void, displayAnimatedImages: boolean, viewer = false,
+): PreviewSource {
+  const mode = previewMode(asset, displayAnimatedImages, viewer);
+  const key = assetKey(asset) + "/" + (mode ?? "original");
+  const [preview, setPreview] = useState({ key, source: pendingSource });
+  if (preview.key !== key) setPreview({ key, source: pendingSource });
   useEffect(() => {
-    if (!needsPreview) return;
+    if (!mode) return;
     const controller = new AbortController();
-    let url = "";
-    void requestPreview(asset, controller.signal).then((result) => {
+    let objectUrl: string | undefined;
+    void requestPreview(asset, mode, key, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result) {
-        url = URL.createObjectURL(result.image);
+      if (result && result !== "original") {
+        objectUrl = URL.createObjectURL(result.image);
         onFacts(asset, result.facts);
       }
-      setPreview({ key, url });
+      const fallback = result === "original" || (mode === "thumbnail" && asset.kind === 0) || mode === "animation";
+      const url = objectUrl ?? (fallback ? mediaUrl(asset) : null);
+      setPreview({ key, source: { url, failed: !url } });
     });
     return () => {
       controller.abort();
-      if (url) URL.revokeObjectURL(url);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   // Primitive identity prevents rescanning a preview when its measured dimensions arrive.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, needsPreview, onFacts]);
-  if (!needsPreview) return mediaUrl(asset);
-  if (preview?.key !== key) return null;
-  return preview.url || (asset.kind === 0 ? mediaUrl(asset) : null);
+  }, [key, mode, onFacts]);
+  if (!mode) return { url: mediaUrl(asset), failed: false };
+  return preview.key === key ? preview.source : pendingSource;
 }
