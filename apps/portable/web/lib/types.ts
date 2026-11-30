@@ -14,6 +14,8 @@ export interface Config {
   theme: "system" | "light" | "dark";
   showNames: boolean;
   fit: "cover" | "contain";
+  stretchToFill: boolean;
+  repeatShortVideos: boolean;
 }
 
 export interface ScanStatus {

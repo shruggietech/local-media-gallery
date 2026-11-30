@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { IconButton } from "@brand/web/react/server";
 import { assetKey, mediaUrl } from "@/lib/api";
 import { wrapDialogTab } from "@/lib/dialog";
@@ -11,6 +12,9 @@ import Icon from "./Icon";
 
 interface Props {
   asset: Asset;
+  stretchToFill: boolean;
+  repeatShortVideos: boolean;
+  isLoop: boolean;
   position: number;
   count: number;
   previous?: () => void;
@@ -20,11 +24,33 @@ interface Props {
   facts: (asset: Asset, facts: MediaFacts) => void;
 }
 
-export default function Viewer({ asset, position, count, previous, next, close, favorite, facts }: Props) {
+function initialMediaState(key: string) {
+  return { key, failed: false, canSeek: false, shortVideo: false, scaleStep: 0 };
+}
+
+function canSeekWithin(video: HTMLVideoElement) {
+  return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
+}
+
+export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop, position, count, previous, next, close, favorite, facts }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [info, setInfo] = useState(false);
-  const [failed, setFailed] = useState("");
   const key = assetKey(asset);
+  const [media, setMedia] = useState(() => initialMediaState(key));
+  if (media.key !== key) setMedia(initialMediaState(key));
+  const isVideo = asset.kind === 1;
+  const hasDimensions = asset.w > 0 && asset.h > 0;
+  const zoomable = (!isVideo || isLoop) && hasDimensions && !media.failed;
+  const zoomedIn = media.scaleStep > 0 && zoomable;
+  const mediaClass = "viewer-media" + (hasDimensions ? " viewer-media--sized" : "")
+    + (!isVideo && stretchToFill ? " viewer-media--fill" : "");
+  const mediaStyle = hasDimensions ? {
+    "--viewer-ratio": asset.w / asset.h,
+    "--viewer-native-inline": `${asset.w}px`,
+    "--viewer-scale": 1.2 ** media.scaleStep,
+  } as CSSProperties : undefined;
   const favoriteLabel = asset.fav ? "Remove from favorites" : "Add to favorites";
 
   useEffect(() => {
@@ -38,11 +64,50 @@ export default function Viewer({ asset, position, count, previous, next, close, 
     };
   }, []);
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.scrollTo(0, 0);
+  }, [key]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !zoomable) return;
+    function zoom(event: WheelEvent) {
+      if (event.ctrlKey || event.metaKey || event.deltaY === 0) return;
+      event.preventDefault();
+      const direction = event.deltaY < 0 ? 1 : -1;
+      setMedia(current => {
+        if (current.key !== key) return current;
+        const scaleStep = Math.max(-3, Math.min(6, current.scaleStep + direction));
+        return current.scaleStep === scaleStep ? current : { ...current, scaleStep };
+      });
+    }
+    stage.addEventListener("wheel", zoom, { passive: false });
+    return () => stage.removeEventListener("wheel", zoom);
+  }, [key, zoomable]);
+
+  const markFailed = () => setMedia(current => current.key === key ? { ...current, failed: true, canSeek: false } : current);
+  function syncVideoState(video: HTMLVideoElement) {
+    const canSeek = canSeekWithin(video);
+    const shortVideo = video.duration > 0 && video.duration < 60;
+    setMedia(current => {
+      if (current.key !== key || (current.canSeek === canSeek && current.shortVideo === shortVideo)) return current;
+      return { ...current, canSeek, shortVideo };
+    });
+  }
+  function seekBy(seconds: number) {
+    const video = videoRef.current;
+    if (!video || !canSeekWithin(video)) return;
+    video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+  }
+
   return <dialog ref={ref} className="viewer" aria-labelledby="viewer-title"
     onCancel={e => { e.preventDefault(); close(); }}
     onKeyDown={e => {
       wrapDialogTab(e);
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLVideoElement) return;
+      if (zoomedIn && e.target === stageRef.current) return;
       const navigate = e.key === "ArrowLeft" ? previous : e.key === "ArrowRight" ? next : undefined;
       if (navigate) {
         e.preventDefault();
@@ -51,31 +116,24 @@ export default function Viewer({ asset, position, count, previous, next, close, 
     }}>
     <header className="viewer-bar">
       <strong className="viewer-name" id="viewer-title">{asset.name}</strong>
-      <div className="viewer-controls">
-        <div className="viewer-group" role="group" aria-label="Media navigation">
-          <IconButton label="Previous" title="Previous" aria-disabled={!previous} icon={<Icon name="left" />} onClick={previous} />
-          <span className="viewer-position mono" aria-live="polite">{position} / {count}</span>
-          <IconButton label="Next" title="Next" aria-disabled={!next} icon={<Icon name="right" />} onClick={next} />
-        </div>
-        <div className="viewer-group" role="group" aria-label="Viewer actions">
-          <IconButton label={favoriteLabel} title={favoriteLabel}
-            icon={<Icon name="star" fill={asset.fav ? "currentColor" : "none"} />} onClick={() => favorite(asset)} />
-          <IconButton label="Details" title="Details" aria-expanded={info} aria-controls="viewer-details"
-            onClick={() => setInfo(value => !value)} icon={<Icon name="info" />} />
-          <IconButton id="viewer-close" label="Close viewer" title="Close viewer" icon={<Icon name="close" />} onClick={close} />
-        </div>
-      </div>
     </header>
     <div className={info ? "viewer-body viewer-body--with-details" : "viewer-body"}>
-      <div className="viewer-stage">
-        {failed === key ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
-          : asset.kind === 1 ? <video className="viewer-media" key={key} controls autoPlay playsInline src={mediaUrl(asset)}
-            onError={() => setFailed(key)} onLoadedMetadata={e => {
+      <div className="viewer-stage" ref={stageRef} tabIndex={zoomedIn ? 0 : undefined}
+        role={zoomedIn ? "region" : undefined} aria-label={zoomedIn ? "Zoomed media" : undefined}>
+        {media.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
+          : isVideo ? <video className={mediaClass} style={mediaStyle} key={key} ref={videoRef} controls autoPlay playsInline src={mediaUrl(asset)}
+            loop={repeatShortVideos && media.shortVideo}
+            onError={markFailed}
+            onDurationChange={e => syncVideoState(e.currentTarget)}
+            onProgress={e => syncVideoState(e.currentTarget)}
+            onCanPlay={e => syncVideoState(e.currentTarget)}
+            onLoadedMetadata={e => {
               const v = e.currentTarget;
+              syncVideoState(v);
               facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
             }} />
-          : <img className="viewer-media" key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
-            onError={() => setFailed(key)} onLoad={e => {
+          : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
+            onError={markFailed} onLoad={e => {
               const img = e.currentTarget;
               facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
             }} />}
@@ -85,11 +143,31 @@ export default function Viewer({ asset, position, count, previous, next, close, 
           <dt>Path</dt><dd>{asset.path}</dd>
           <dt>Type</dt><dd>{asset.ext.toUpperCase()}</dd>
           {asset.w > 0 && <><dt>Dimensions</dt><dd>{asset.w} × {asset.h}</dd></>}
-          {asset.kind === 1 && asset.dur > 0 && <><dt>Duration</dt><dd>{fmtDur(asset.dur)}</dd></>}
+          {isVideo && asset.dur > 0 && <><dt>Duration</dt><dd>{fmtDur(asset.dur)}</dd></>}
           <dt>Size</dt><dd>{fmtSize(asset.size)}</dd>
           <dt>Modified</dt><dd>{fmtDateTime(asset.mtime)}</dd>
         </dl>
       </aside>
     </div>
+    <footer className="viewer-controls">
+      <div className="viewer-group" role="group" aria-label="Media navigation">
+        <IconButton label="Previous" title="Previous" aria-disabled={!previous} icon={<Icon name="left" />} onClick={previous} />
+        <span className="viewer-position mono" aria-live="polite">{position} / {count}</span>
+        <IconButton label="Next" title="Next" aria-disabled={!next} icon={<Icon name="right" />} onClick={next} />
+      </div>
+      {isVideo && <div className="viewer-group" role="group" aria-label="Video seeking">
+        <IconButton label="Back 10 seconds" title="Back 10 seconds" disabled={!media.canSeek}
+          icon={<span className="mono">−10</span>} onClick={() => seekBy(-10)} />
+        <IconButton label="Forward 10 seconds" title="Forward 10 seconds" disabled={!media.canSeek}
+          icon={<span className="mono">+10</span>} onClick={() => seekBy(10)} />
+      </div>}
+      <div className="viewer-group" role="group" aria-label="Viewer actions">
+        <IconButton label={favoriteLabel} title={favoriteLabel}
+          icon={<Icon name="star" fill={asset.fav ? "currentColor" : "none"} />} onClick={() => favorite(asset)} />
+        <IconButton label="Details" title="Details" aria-expanded={info} aria-controls="viewer-details"
+          onClick={() => setInfo(value => !value)} icon={<Icon name="info" />} />
+        <IconButton id="viewer-close" label="Close viewer" title="Close viewer" icon={<Icon name="close" />} onClick={close} />
+      </div>
+    </footer>
   </dialog>;
 }

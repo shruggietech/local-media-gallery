@@ -4,6 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+- The viewer groups controls in a bottom bar and adds ten-second video seeks.
+- Videos shorter than 60 seconds repeat automatically. Turn off **Repeat
+  videos under 60 seconds** in Settings to play them once.
+- Viewer images fill the available space by default. Turn off **Stretch to
+  fill** in Settings to keep small images at native size. Use the mouse wheel
+  to zoom images and clips in `_loops`.
+- New galleries open in **Tiled** view. Saved view choices are preserved.
+
 ## [0.4.1]
 
 ### Fixed
