@@ -33,7 +33,7 @@ try {
   if (packageOnly) {
     checks.push(async () => {
       const directory = await mkdtemp(path.join(output, "windows-extract-"));
-      const { build, archiveHash, archiveExtraction } = await extractPortable(target, archive, directory);
+      const { executable, build, archiveHash, archiveExtraction } = await extractPortable(target, archive, directory);
       const result = {
         target, result: "pass", archive: path.basename(archive), archiveHash, archiveExtraction,
         executable: build.executable, executableHash: build.sha256, version: build.version, revision: build.revision,
