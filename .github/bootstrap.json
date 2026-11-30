@@ -1,14 +1,13 @@
 {
   "repository": "shruggietech/local-media-gallery",
-  "description": "A lightweight desktop gallery for local images and videos, built with Rust, Tauri and Next.js.",
+  "description": "A portable gallery for local photos and videos on Windows and Linux.",
   "topics": [
     "media-gallery",
     "image-viewer",
     "video-player",
     "local-first",
     "offline",
-    "rust",
-    "tauri",
+    "go",
     "nextjs",
     "cross-platform"
   ],
@@ -208,7 +207,7 @@
     {
       "name": "area: packaging",
       "color": "c5def5",
-      "description": "Full/Lite packages, installation and portable dependencies"
+      "description": "Portable archives, extraction and browser prerequisites"
     },
     {
       "name": "area: website",
@@ -233,7 +232,7 @@
     {
       "name": "platform: macos",
       "color": "9b59b6",
-      "description": "Behavior specific to macOS"
+      "description": "Historical macOS reports for releases before v0.4.0"
     },
     {
       "name": "epic",

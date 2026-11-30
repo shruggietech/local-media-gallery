@@ -36,12 +36,18 @@ export default async function Reference({ params }: { params: Promise<{ route: s
   const page = model.pages.find((entry) => entry.route === route);
   if (!page) notFound();
   const snapshot = model.manifest.snapshots.find((entry) => entry.version === page.version);
+  const historical = snapshot?.status === 'released' && snapshot.version !== model.manifest.latest;
   const body = (
     <>
       {snapshot && page.topic === 'index' ? (
         <Suspense fallback={null}>
           <MissingTopicNotice version={snapshot.version} />
         </Suspense>
+      ) : null}
+      {historical ? (
+        <p className="alias-note">
+          Archive documentation for {snapshot.version}. <a href="/docs/">Read the current release guide</a>.
+        </p>
       ) : null}
       {requested !== route ? (
         <p className="alias-note">
@@ -76,14 +82,14 @@ export default async function Reference({ params }: { params: Promise<{ route: s
     <>
       <p className="version-label">
         {snapshot.version} ·{' '}
-        {snapshot.status === 'specification' ? 'Specification baseline' : 'Released documentation'}
+        {snapshot.status === 'specification' ? 'Specification baseline' : historical ? 'Historical release' : 'Current release'}
       </p>
       <DocsControls
         version={snapshot.version}
         topic={page.topic!}
         snapshots={model.manifest.snapshots.map((entry) => ({
           version: entry.version,
-          status: entry.status,
+          status: entry.status === 'released' && entry.version !== model.manifest.latest ? 'historical' : entry.status,
           topics: snapshotTopics(entry),
         }))}
       />

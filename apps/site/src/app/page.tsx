@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { model } from '../lib/model';
 import { landingDocs } from '../lib/navigation.mjs';
+const portableDownloadLabels: Record<string, string> = {
+  windows: 'Windows x64 ZIP',
+  linux: 'Linux x64 tar.gz',
+};
 function Landscape({ scene }: { scene: number }) {
   return (
     <svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -25,6 +29,8 @@ function Landscape({ scene }: { scene: number }) {
 }
 export default function Home() {
   const docs = landingDocs(model.manifest);
+  const release = model.release;
+  const portable = release?.artifacts.every((asset) => asset.edition === 'portable');
   return (
     <div className="landing">
       <section className="hero" aria-labelledby="hero-title">
@@ -128,30 +134,19 @@ export default function Home() {
         <div>
           <p className="eyebrow">A LOCAL STARTING POINT</p>
           <h2 id="availability">
-            Choose how
-            <br />
-            you browse.
+            Download the gallery.
           </h2>
-          <p>{model.release ? 'Available for the qualified Windows, Linux and macOS targets below.' : 'Being built for Windows, Linux and macOS.'}</p>
+          {portable ? <p>Extract the archive and open the launcher. The gallery uses an installed browser in its own app window.</p> : null}
         </div>
         <div className="edition-list">
-          <div>
-            <span className="edition-label">FULL</span>
-            <h3>Make it part of your desktop.</h3>
-            <p>{model.release ? 'For frequent use, system integration and persistent user settings.' : 'Intended for frequent use, system integration and persistent user settings.'}</p>
-          </div>
-          <div>
-            <span className="edition-label">LITE</span>
-            <h3>Open a gallery in place.</h3>
-            <p>{model.release ? 'Open a portable gallery on a supported host, with your own presentation choices.' : 'Intended for a portable gallery on a supported host, with an optional sharing workflow.'}</p>
-          </div>
-          {model.release ? (
+          {release ? (
             <ul>
-              {model.release.artifacts.map((a) => (
+              {release.artifacts.map((a) => (
                 <li key={a.url}>
                   <a href={a.url} data-delivery={a.delivery}>
-                    Download {a.edition} for {a.platform} ({a.architecture})
-                    {' - '}{a.delivery}
+                    {portable
+                      ? portableDownloadLabels[a.platform]
+                      : `Download ${a.edition} for ${a.platform} (${a.architecture}) - ${a.delivery}`}
                   </a>
                   <code>SHA-256 {a.sha256}</code>
                 </li>
@@ -159,8 +154,14 @@ export default function Home() {
             </ul>
           ) : (
             <p className="availability-note">
-              No installable Full or Lite packages have been published. The documentation describes the{' '}
-              {docs.version} specification baseline; platform packages remain in development.
+              No packages have been published. The documentation describes the {docs.version} specification baseline.
+            </p>
+          )}
+          {release?.checksums && <p><a href={release.checksums}>SHA-256 checksum file</a></p>}
+          {release && (
+            <p>
+              {release.releaseUrl && <><a href={release.releaseUrl}>Release notes</a>{' · '}</>}
+              <a href="https://github.com/shruggietech/local-media-gallery/releases">Earlier releases on GitHub</a>
             </p>
           )}
         </div>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import Ajv from 'ajv/dist/2020.js';
-import {validateProductVersion,productVersion} from './product-version.mjs';
+import {validateProductVersion} from './product-version.mjs';
 export const releaseScopes=['repository','website','product-windows','product-linux','product-macos','windows-packages','linux-packages','macos-packages'];
 export const documentationChecks=['rendering','navigation','links-assets','version-selection','search','schemas-examples','review'];
 export const canonical=value=>JSON.stringify(order(value));
@@ -20,8 +20,54 @@ export function productArtifactFormat(version,platform,edition){
  return platform==='windows'?(edition==='full'&&version!=='0.2.0'?'msi':'exe'):platform==='linux'?(edition==='full'?'run':'elf'):(edition==='full'?'pkg':'mach-o');
 }
 const ajv=new Ajv({allErrors:true,strict:true,ownProperties:true}).addKeyword('x-release-version');ajv.addFormat('date-time',value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(value)&&Number.isFinite(Date.parse(value)));
-const validate=ajv.compile(JSON.parse(await readFile(new URL('../schemas/v'+productVersion+'/release-record.schema.json',import.meta.url),'utf8')));
+const validate=ajv.compile(JSON.parse(await readFile(new URL('../schemas/v0.3.0/release-record.schema.json',import.meta.url),'utf8')));
+const validatePortable=ajv.compile(JSON.parse(await readFile(new URL('../schemas/v0.4.0/release-record.schema.json',import.meta.url),'utf8')));
 const unique=(items,message)=>assert.equal(new Set(items).size,items.length,message);
+const portableTargets = [
+ {platform:'windows',format:'zip',job:'portable-windows-x64'},
+ {platform:'linux',format:'tar.gz',job:'portable-linux-x64'},
+];
+
+function validatePortableRelease(record) {
+ assert.ok(validatePortable(record),'Invalid portable release record: '+ajv.errorsText(validatePortable.errors));
+ const {version,previousVersion,repository,source,qualification,artifacts,documentation,publication}=record;
+ validateProductVersion(version);
+ const [major,minor]=version.split('.').map(BigInt);
+ assert.ok(major>0n||minor>=4n,'Portable release record predates the portable product');
+ if(previousVersion!==null){
+  validateProductVersion(previousVersion);
+  assert.notEqual(previousVersion,version,'Release cannot be its own predecessor');
+ }
+ assert.equal(record.candidateId,releaseDigest(record),'Release immutable identity digest mismatch');
+ assert.equal(documentation.version,'v'+version,'Documentation/release version mismatch');
+ unique(qualification.jobs.map(job=>job.id),'Duplicate qualification job identity');
+ assert.deepEqual(qualification.jobs.map(job=>job.name).sort(),portableTargets.map(target=>target.job).sort(),
+  'Both portable qualification jobs required');
+ unique(artifacts.map(asset=>asset.name),'Duplicate release asset');
+ for(const {platform,format} of portableTargets){
+  const rows=artifacts.filter(asset=>asset.role==='package'&&asset.platform===platform);
+  assert.equal(rows.length,1,'One package required for '+platform);
+  assert.equal(rows[0].format,format,'Incorrect portable archive format');
+  assert.equal(rows[0].name,`local-media-gallery-${platform}-x64-v${version}.${format}`,'Incorrect portable archive name');
+ }
+ const checksums=artifacts.find(asset=>asset.role==='checksums');
+ assert.equal(checksums?.name,'SHA256SUMS.txt','Portable checksum asset required');
+ assert.equal(publication.repository,repository);
+ assert.equal(publication.tag,'v'+version,'Published tag mismatch');
+ assert.equal(publication.sourceRevision,source.revision,'Published source mismatch');
+ assert.equal(publication.htmlUrl,`https://github.com/${repository}/releases/tag/v${version}`);
+ unique(publication.assets.map(asset=>asset.name),'Duplicate published asset');
+ unique(publication.assets.map(asset=>asset.id),'Duplicate published asset identity');
+ for(const asset of artifacts){
+  assert.equal(asset.url,artifactUrl(repository,version,asset.name),'Release asset URL identity mismatch');
+  assert.ok(BigInt(asset.bytes)<=18446744073709551615n,'Release byte count overflow');
+  const observed=publication.assets.find(item=>item.name===asset.name);
+  assert.ok(observed,'Missing published asset '+asset.name);
+  for(const key of ['bytes','sha256','url'])assert.equal(observed[key],asset[key],'Published asset '+key+' mismatch');
+ }
+ return record;
+}
+
 export function createCandidate(immutable,options={}){
  const record={formatVersion:1,product:'local-media-gallery',...structuredClone(immutable),state:'candidate',candidateId:'0'.repeat(64),gates:{before:null,after:null},publication:null};
  record.artifacts.sort((a,b)=>a.name.localeCompare(b.name,'en'));record.qualification.scopes.sort((a,b)=>a.scope.localeCompare(b.scope,'en'));record.candidateId=releaseDigest(record);return validateRelease(record,options);
@@ -33,6 +79,7 @@ export function validateGate(record,gate,phase){
  if(phase==='candidate')assert.equal(gate.publicationSha256,null,'Candidate gate cannot claim publication');else{assert.ok(record.publication,'Publication gate needs observed publication');assert.equal(gate.publicationSha256,publicationDigest(record.publication),'Documentation gate publication binding');}
 }
 export function validateRelease(record,{allowFixture=false,requirePublished=false}={}){
+ if(record?.formatVersion===2)return validatePortableRelease(record);
  assert.ok(validate(record),'Invalid release record: '+ajv.errorsText(validate.errors));validateProductVersion(record.version,{windows:true});if(record.previousVersion!==null)validateProductVersion(record.previousVersion);
  assert.ok(allowFixture||record.qualification.mode==='native','Controlled fixture evidence cannot authorize production consumers');
  assert.equal(record.candidateId,releaseDigest(record),'Release immutable identity digest mismatch');assert.equal(record.documentation.version,'v'+record.version,'Documentation/release version mismatch');
@@ -47,6 +94,15 @@ export function validateRelease(record,{allowFixture=false,requirePublished=fals
  return record;
 }
 export function attachGate(record,gate,options={}){const next=structuredClone(record);next.gates[gate.phase==='candidate'?'before':'after']=structuredClone(gate);return validateRelease(next,options);}
-export function downloadProjection(record){return {version:record.version,artifacts:record.artifacts.filter(a=>a.role==='package').map(a=>({edition:a.edition,platform:a.platform,architecture:a.architecture,filename:a.name,url:a.url,sha256:a.sha256,format:a.format,delivery:record.version==='0.1.0'?'archive':a.edition==='full'?'installer':'executable'}))};}
+export function downloadProjection(record){
+ const packages=record.artifacts.filter(asset=>asset.role==='package');
+ const portable=record.formatVersion===2;
+ if(portable)packages.sort((a,b)=>portableTargets.findIndex(t=>t.platform===a.platform)-portableTargets.findIndex(t=>t.platform===b.platform));
+ const artifacts=packages.map(a=>({edition:a.edition,platform:a.platform,architecture:a.architecture,
+  filename:a.name,url:a.url,sha256:a.sha256,format:a.format,
+  delivery:portable||record.version==='0.1.0'?'archive':a.edition==='full'?'installer':'executable'}));
+ const checksums=portable?record.artifacts.find(asset=>asset.role==='checksums').url:null;
+ return {version:record.version,artifacts,...(portable?{checksums,releaseUrl:record.publication.htmlUrl}:{})};
+}
 export function publishedView(record,options={}){validateRelease(record,{...options,requirePublished:true});return downloadProjection(record);}
 export function parseReleaseRecord(bytes,options={}){assert.ok(Buffer.byteLength(bytes)<=32*1024*1024,'Release JSON exceeds bound');if(Buffer.isBuffer(bytes))assert.ok(!bytes.subarray(0,3).equals(Buffer.from([0xef,0xbb,0xbf])),'Release JSON BOM refused');const text=Buffer.isBuffer(bytes)?new TextDecoder('utf-8',{fatal:true}).decode(bytes):bytes;const record=JSON.parse(text);assert.equal(text,canonical(record)+'\n','Canonical release JSON required (no duplicate fields)');return validateRelease(record,options);}

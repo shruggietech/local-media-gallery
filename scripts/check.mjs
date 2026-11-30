@@ -19,7 +19,7 @@ async function inspect(relative = '') {
     const name = relative ? `${relative}/${entry.name}` : entry.name;
     if (skip.has(name)) continue;
     if (entry.isDirectory() && ['node_modules', '.next', 'target', 'out'].includes(entry.name)) continue;
-    if (['apps/gallery/public/brand', 'apps/gallery/src-tauri/gen', 'apps/site/public', 'apps/site/src/generated'].includes(name)) continue;
+    if (['apps/gallery/public/brand', 'apps/gallery/src-tauri/gen', 'apps/site/public', 'apps/site/src/generated', 'apps/portable/web/public', 'apps/portable/web/next-env.d.ts'].includes(name)) continue;
     assert.ok(!entry.isSymbolicLink(), `Unexpected symlink: ${name}`);
     if (entry.isDirectory()) { await inspect(name); continue; }
     if (!textExtensions.has(extname(name)) && !rootText.has(name)) continue;
@@ -52,11 +52,10 @@ assert.equal(pkg.version, version, 'Package and VERSION disagree');
 assert.equal(lock.version, version, 'Lockfile and VERSION disagree');
 assert.equal(lock.packages[''].version, version, 'Root package lock and VERSION disagree');
 assert.equal(pkg.private, true, 'Maintainer package must remain private');
-const appPackage = JSON.parse(await readFile(join(root, 'apps/gallery/package.json'), 'utf8'));
-const nativeConfig = JSON.parse(await readFile(join(root, 'apps/gallery/src-tauri/tauri.conf.json'), 'utf8'));
+const appPackage = JSON.parse(await readFile(join(root, 'apps/portable/web/package.json'), 'utf8'));
 const schema = JSON.parse(await readFile(join(root, 'schemas', `v${version}`, 'local-media-gallery.schema.json'), 'utf8'));
-assert.equal(appPackage.version, version, 'Application and VERSION disagree');
-assert.equal(nativeConfig.version, version, 'Native application and VERSION disagree');
+assert.equal(appPackage.version, version, 'Portable application and VERSION disagree');
+assert.equal(lock.packages['apps/portable/web'].version, version, 'Portable package lock and VERSION disagree');
 assert.equal(schema['x-release-version'], version, 'Master schema and VERSION disagree');
 const interfaceReference = await readFile(join(root, 'docs', `v${version}`, 'interfaces-and-contracts.md'), 'utf8');
 assert.ok(interfaceReference.includes(`\`${schema.$id}\``), 'Documentation must identify the exact master schema');

@@ -4,6 +4,34 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.0]
+
+Publication availability and its timestamp are established by the matching verified GitHub Release.
+
+### Highlights
+
+- Ship one portable Windows x64 ZIP and one Linux x64 tar.gz. The extracted
+  executable opens the gallery in a dedicated window of a supported installed
+  browser.
+- Browse local images and videos recursively with search, folder navigation,
+  grid, tiled and list views, favorites, and refresh. Keep gallery state in
+  a private per-device profile.
+- Group controls by task, remove the toolbar logo, and retain keyboard
+  navigation in the gallery and media viewer.
+
+### Breaking changes
+
+- The portable gallery replaces the Full and Lite installers. It uses a new
+  private profile for preferences and favorites. Existing media folders can
+  be opened directly.
+- macOS support ends with this release. No macOS package is produced.
+
+### Changed
+
+- Align the executable identity, download manifests, website, and versioned
+  documentation and schema at v0.4.0. Prior release pages and downloads remain
+  accessible by version.
+
 ## [0.3.0]
 
 Publication availability and its timestamp are established by the matching verified GitHub Release; this entry alone does not announce published downloads.

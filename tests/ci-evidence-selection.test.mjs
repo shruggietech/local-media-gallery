@@ -30,9 +30,19 @@ test('Election binds API artifacts to the current qualification head before any 
  const selected=await electCiEvidence(client,{runId:'123',label,revision});assert.equal(selected.artifacts.length,10);assert.equal(selected.revision,revision);
  client.json=async()=>({head_sha:label});client.list=async()=>assert.fail('Retired run must not list artifacts');await assert.rejects(electCiEvidence(client,{runId:'123',label,revision}),/Retired qualification revision/);
 });
-test('Aggregate workflow downloads elected IDs and retains the election receipt',async()=>{
- const yaml=await readFile(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8');const block=yaml.split('  release-validation:')[1].split('  deploy-pages:')[0];
- assert.ok(block.indexOf('run: node scripts/ci-evidence-selection.mjs')<block.indexOf('artifact-ids:'));
- assert.ok(block.includes('artifact-ids: $'+'{{ steps.evidence.outputs.artifact_ids }}'));
- assert.ok(!block.includes("pattern: '*-evidence-"));assert.ok(block.includes('.local/ci-evidence-selection.json'));
+test('Portable publication depends on trusted same-attempt build and site jobs', async () => {
+ const workflow = name => readFile(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
+ const [ci, release, qualification] = await Promise.all(['ci', 'release', 'portable-qualification'].map(workflow));
+ const required = 'uses: ./.github/workflows/portable-qualification.yml';
+ assert.ok(ci.includes(required));
+ assert.ok(release.includes(required));
+ assert.match(release, /if: github\.ref == 'refs\/heads\/main'/);
+ assert.match(release, /needs: \[qualification, website\]/);
+ const attempt = '-$' + '{{ github.sha }}-$' + '{{ github.run_attempt }}';
+ for (const target of ['windows-x64', 'linux-x64']) {
+  assert.ok(qualification.includes('target: ' + target));
+  assert.ok(release.includes('name: portable-' + target + attempt));
+ }
+ assert.ok(qualification.includes('name: portable-$' + '{{ matrix.target }}' + attempt));
+ assert.doesNotMatch(qualification, /macos|darwin/i);
 });

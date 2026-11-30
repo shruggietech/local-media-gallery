@@ -192,7 +192,10 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         snapshot.version,
       );
     for (const reference of snapshot.references ?? []) {
-      assert.ok(reference.source.startsWith('brand/kit/'), 'Only governed brand references may be captured');
+      assert.ok(
+        reference.source.startsWith('brand/kit/') || ['brand/lock.json','NOTICE'].includes(reference.source),
+        'Only governed brand and notice references may be captured',
+      );
       assert.ok(
         reference.captured.startsWith(`site/snapshots/${snapshot.version}/`),
         'References must be snapshot-owned',
@@ -272,12 +275,17 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
     inventory.set(`${snapshot.version}:CHANGELOG.md`, '/changelog/');
     inventory.set(`${snapshot.version}:SECURITY.md`, '/support/');
   }
+  const versionedLinks = new Map(
+    [...inventory]
+      .map(([key,route]) => [key.slice(key.indexOf(':')+1),route])
+      .filter(([source]) => source.startsWith('docs/') || source.startsWith('schemas/')),
+  );
   for (const snapshot of manifest.snapshots) {
-    const links = new Map(
-      [...inventory]
-        .filter(([key]) => key.startsWith(`${snapshot.version}:`))
-        .map(([key, route]) => [key.slice(snapshot.version.length + 1), route]),
-    );
+    const prefix = `${snapshot.version}:`;
+    const links = new Map(versionedLinks);
+    for (const [key, route] of inventory) {
+      if (key.startsWith(prefix)) links.set(key.slice(prefix.length), route);
+    }
     for (const topic of snapshot.topics) {
       const filename = `${snapshot.source}/${topic}.md`;
       const rendered = renderMarkdown(originals.get(`${snapshot.version}:${filename}`), (href) =>

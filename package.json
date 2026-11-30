@@ -1,6 +1,6 @@
 {
   "name": "local-media-gallery",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Local Media Gallery repository maintenance tools",
   "license": "Apache-2.0",
@@ -15,20 +15,16 @@
     "brand:verify": "node scripts/sync-brand-kit.mjs --verify",
     "brand:check": "node scripts/sync-brand-kit.mjs --check",
     "brand:update": "node scripts/sync-brand-kit.mjs --update",
-    "check:app": "node scripts/run.mjs check-app",
-    "build:app": "node scripts/run.mjs build-app",
-    "test:native": "node scripts/run.mjs test-native",
-    "qualify": "node scripts/qualify.mjs",
-    "app": "node scripts/run.mjs app",
-    "prepare:local": "node scripts/prepare.mjs",
+    "build:app": "node apps/portable/build.mjs native",
+    "qualify": "node apps/portable/qualify.mjs",
     "build:site": "node scripts/build-site.mjs",
     "check:site": "node scripts/check-site.mjs",
-    "test:site": "node scripts/test-site.mjs",
-    "ci": "node scripts/ci.mjs"
+    "test:site": "node scripts/test-site.mjs"
   },
   "workspaces": [
     "apps/gallery",
-    "apps/site"
+    "apps/site",
+    "apps/portable/web"
   ],
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

@@ -35,12 +35,18 @@ test('Current native consumers select the elected schema without falling back to
 
 import {readFile} from 'node:fs/promises';
 import {root} from '../scripts/run.mjs';
-test('The 0.3.0 candidate has matching product, schema and forward-compatible settings identities',async()=>{
- assert.equal(await readProductVersion(root),'0.3.0');
+test('The portable product, schema and documentation identify the same release',async()=>{
+ const version=await readProductVersion(root);
+ assert.equal(version,'0.4.0');
+ const current=await readProductSchema({base:root,version});
+ assert.equal(current.properties.version.const,version);
+ const manifest=JSON.parse(await readFile(path.join(root,'site/versions.json'),'utf8'));
+ assert.ok(manifest.snapshots.some(snapshot=>snapshot.version==='v'+version));
+});
+
+test('The retained 0.3.0 schema still describes its compatible settings versions',async()=>{
  const schema=await readProductSchema({base:root,version:'0.3.0'});
  assert.equal(schema.properties.version.const,'0.3.0');
  const settings=schema.$defs.portableSettings.properties.version.enum;
  for(const version of ['0.1.0','0.2.0','0.2.1','0.2.2','0.3.0'])assert.ok(settings.includes(version));
- const manifest=JSON.parse(await readFile(path.join(root,'site/versions.json'),'utf8'));
- assert.equal(manifest.latest,'v0.0.0');assert.ok(manifest.snapshots.some(s=>s.version==='v0.3.0'));
 });
