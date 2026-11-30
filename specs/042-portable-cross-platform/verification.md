@@ -83,3 +83,14 @@ enabled. The screenshots and test receipt are in the
 
 The portable release matrix is now Windows x64 and Linux x64. The Mac result
 is retained as development evidence.
+
+The [two-target run](https://github.com/shruggietech/local-media-gallery/actions/runs/46375469130)
+passed at `2c3c139cf08c4f3099e1262c4edd0f37592c7b76`. The Ubuntu repository, documentation,
+archive smoke, and native Chrome app-window tests passed. Windows completed
+the hosted build. The two downloaded archives and their embedded executable
+digests matched their manifests. No Windows desktop test was run.
+
+| Target | Artifact | Archive SHA-256 |
+| --- | --- | --- |
+| windows-x64 | [local-media-gallery-windows-x64-2c3c139cf08c.zip](https://github.com/shruggietech/local-media-gallery/actions/runs/46375469130/artifacts/15355484901) | `bf5a41c11133addddd2d78a0995ed6b6183650d9f4d480862c56cb6e90a24b52` |
+| linux-x64 | [local-media-gallery-linux-x64-2c3c139cf08c.tar.gz](https://github.com/shruggietech/local-media-gallery/actions/runs/46375469130/artifacts/15355808773) | `69eb785bc240a64c37ca51cedc44c9f622cdbbb9852d9ee4c6216819ce98b030` |
