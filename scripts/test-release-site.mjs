@@ -18,6 +18,13 @@ export async function testReleaseSite({outputRoot,manifest,record=null}){
   for(const snapshot of manifest.snapshots){await page.goto(server.url+topicRoute(snapshot.version,'index'));assert.ok(await page.locator('h1').isVisible());const response=await page.request.get(server.url+'/search/'+snapshot.version+'.json');assert.ok(response.ok());const entries=await response.json();assert.ok(entries.length&&entries.every(e=>e.version===snapshot.version));const search=page.getByLabel('Search '+snapshot.version,{exact:true}).first();await search.fill('glossary');await page.getByRole('link',{name:'Glossary ('+snapshot.version+')',exact:true}).waitFor();
    const representative=(snapshot.additionalSchemas??[])[0]?.topic??(snapshot.schema?'schema':snapshot.topics[0]);for(const other of manifest.snapshots){await page.goto(server.url+topicRoute(snapshot.version,representative));const present=snapshotTopics(other).includes(representative);await selectDocumentationVersion(page,other.version,topicRoute(other.version,present?representative:'index'));if(!present)await page.getByRole('status').filter({hasText:representative}).waitFor();}
   }
-  await page.goto(server.url+'/docs/latest/');assert.ok((await page.locator('body').innerText()).includes(manifest.latest));await page.goto(server.url+'/');const links=await page.locator('a[href*="/releases/download/"]').evaluateAll(nodes=>nodes.map(n=>n.href));if(record){for(const asset of record.artifacts.filter(a=>a.role==='package'))assert.ok(links.includes(asset.url),'Missing observed package '+asset.name);}else assert.deepEqual(links,[],'Candidates never supply downloads');assert.deepEqual(errors,[]);return {result:'pass',versions:manifest.snapshots.map(s=>s.version),checks:['rendered versions','version-scoped browser search','schema topic preservation','explicit missing topic','latest alias','actual download identity']};
+  await page.goto(server.url+'/docs/latest/');
+  assert.ok((await page.locator('body').innerText()).includes(manifest.latest));
+  await page.goto(server.url+'/');
+  const links=await page.locator('a[href*="/releases/download/"]').evaluateAll(nodes=>nodes.map(n=>n.href));
+  const expected=record?.artifacts.filter(asset=>asset.role==='package'||(record.formatVersion===2&&asset.role==='checksums'))??[];
+  assert.deepEqual(links.sort(),expected.map(asset=>asset.url).sort(),'Latest downloads match canonical release assets');
+  assert.deepEqual(errors,[]);
+  return {result:'pass',versions:manifest.snapshots.map(s=>s.version),checks:['rendered versions','version-scoped browser search','schema topic preservation','explicit missing topic','latest alias','actual download identity']};
  }finally{await browser.close();await server.close();}
 }

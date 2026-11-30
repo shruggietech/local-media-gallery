@@ -12,4 +12,4 @@ Current support covers the Windows x64 and Linux x64 portable builds of [v0.4.0]
 
 ## Media and session data
 
-The gallery reads media in the selected folder and stores its index, preferences, and favorites in a private local profile. Its browser session communicates with a host on the same machine. Treat the launch URL as a private session credential. See the current [security and reliability guide](docs/v0.4.0/security-and-reliability.md) for local access and recovery behavior.
+The gallery reads media in the selected folder and stores its index, preferences, and favorites in a private local profile. Its browser session communicates with a host on the same machine. Treat the launch URL as a private session credential. See the current [security and reliability guide](https://localmedia.gallery/docs/latest/security-and-reliability/) for local access and recovery behavior.
