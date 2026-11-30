@@ -305,6 +305,10 @@ export default function App() {
         <FormControls.Checkbox checked={cfg.stretchToFill} onChange={e => update({ stretchToFill: e.target.checked })} />
         Stretch to fill
       </label>
+      <label className="check-line">
+        <FormControls.Checkbox checked={cfg.repeatShortVideos} onChange={e => update({ repeatShortVideos: e.target.checked })} />
+        Repeat videos under 60 seconds
+      </label>
     </div>
     <LicenseNotices />
     <div className="settings-session">
@@ -333,6 +337,7 @@ export default function App() {
     </div>
     {picker && <FolderDialog root={snapshot.root} onOpen={open} onClose={() => setPicker(false)} />}
     {active && <Viewer asset={active} position={index + 1} count={items.length} stretchToFill={cfg.stretchToFill}
+      repeatShortVideos={cfg.repeatShortVideos}
       isLoop={rootName === "_loops" || active.dir.split("/").includes("_loops")}
       previous={index > 0 ? () => setSelected(items[index - 1].id) : undefined}
       next={index < items.length - 1 ? () => setSelected(items[index + 1].id) : undefined}

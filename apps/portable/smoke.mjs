@@ -130,7 +130,7 @@ async function zoomBothWays(viewer) {
   assert.ok((await mediaWidth(viewer)) < enlarged - 1, "Wheel down reduces the media");
 }
 
-async function checkSeekControls(viewer) {
+async function checkSeekControls(viewer, duration) {
   const page = viewer.page();
   const video = viewer.locator("video");
   const back = viewer.getByRole("button", { name: "Back 10 seconds", exact: true });
@@ -140,17 +140,25 @@ async function checkSeekControls(viewer) {
     return element instanceof HTMLVideoElement && element.readyState >= 1 &&
       !element.seeking && Math.abs(element.currentTime - target) < 0.15;
   }, seconds);
-  await video.evaluate(element => {
-    element.pause();
-    element.currentTime = 2;
-  });
-  await waitForPosition(2);
-  assert.equal(await video.evaluate(element => element.duration), 24, "Seek fixture duration");
-  for (const [button, position] of [[forward, 12], [back, 2], [back, 0], [forward, 10], [forward, 20], [forward, 24]]) {
+  const seekFrom = async start => {
+    await video.evaluate((element, time) => {
+      element.pause();
+      element.currentTime = time;
+    }, start);
+    await waitForPosition(start);
+  };
+  const clickAndCheck = async (button, position) => {
     await button.click();
     await waitForPosition(position);
     assert.equal(await video.evaluate(element => element.paused), true, "Seeking preserves pause");
-  }
+  };
+  await seekFrom(2);
+  assert.equal(await video.evaluate(element => element.duration), duration, "Seek fixture duration");
+  await clickAndCheck(forward, 12);
+  await clickAndCheck(back, 2);
+  await clickAndCheck(back, 0);
+  await seekFrom(duration - 4);
+  await clickAndCheck(forward, duration);
   await video.evaluate(async element => {
     element.currentTime = 1;
     await element.play();
@@ -160,6 +168,33 @@ async function checkSeekControls(viewer) {
     const element = document.querySelector(".viewer-media");
     return element instanceof HTMLVideoElement && !element.paused && !element.seeking && element.currentTime >= 10.85;
   });
+  await video.evaluate(element => element.pause());
+}
+
+async function checkRepeat(viewer, duration, repeats) {
+  const page = viewer.page();
+  const video = viewer.locator("video");
+  await page.waitForFunction(shouldRepeat => {
+    const element = document.querySelector("video.viewer-media");
+    return element && element.readyState >= 1 && (!shouldRepeat || element.loop);
+  }, repeats);
+  const media = await video.evaluate(element => ({ duration: element.duration, loop: element.loop }));
+  assert.deepEqual(media, { duration, loop: repeats }, "Native repeat observes the duration and preference");
+  await video.evaluate(element => {
+    element.pause();
+    element.currentTime = element.duration - 0.5;
+  });
+  await page.waitForFunction(() => {
+    const element = document.querySelector("video.viewer-media");
+    return element && !element.seeking && element.currentTime >= element.duration - 0.6;
+  });
+  await video.evaluate(element => element.play());
+  await page.waitForFunction(shouldRepeat => {
+    const element = document.querySelector("video.viewer-media");
+    return element && (shouldRepeat
+      ? !element.paused && !element.ended && element.currentTime < 2
+      : element.paused && element.ended);
+  }, repeats);
   await video.evaluate(element => element.pause());
 }
 
@@ -214,6 +249,7 @@ export async function smoke(target, archive) {
   const red = path.join(nested, "red.png");
   const sidecar = red + ".json";
   const clip = path.join(ordinaryVideos, "silent.mp4");
+  const threshold = path.join(ordinaryVideos, "threshold.mp4");
   const loopClip = path.join(loopFolder, "seek.mp4");
   const animation = path.join(primary, "animated.gif");
   const oversized = path.join(primary, "oversized.png");
@@ -225,13 +261,14 @@ export async function smoke(target, archive) {
   await Promise.all([
     writeFile(red, asset.red), writeFile(blue, asset.blue), writeFile(removed, asset.other),
     writeFile(sidecar, sidecarText), copyFile(path.join(app, "fixtures", "silent.mp4"), clip),
-    // Generated locally from FFmpeg color (32x32 at 2 fps for 24s) and testsrc (two frames).
+    // Generated locally from FFmpeg color (32x32 at 2 fps) and testsrc (two frames).
+    copyFile(path.join(app, "fixtures", "threshold.mp4"), threshold),
     copyFile(path.join(app, "fixtures", "seek.mp4"), loopClip),
     copyFile(path.join(app, "fixtures", "animated.gif"), animation),
     writeFile(oversized, image("#408d7d", 1800, 1200)),
   ]);
   const originals = new Map(await Promise.all(
-    [red, blue, sidecar, clip, loopClip, animation, oversized].map(async file => [file, digest(await readFile(file))]),
+    [red, blue, sidecar, clip, threshold, loopClip, animation, oversized].map(async file => [file, digest(await readFile(file))]),
   ));
   const restore = await readOnly(secondary);
   let child, ended, browser, page, context;
@@ -259,6 +296,7 @@ export async function smoke(target, archive) {
   const modal = name => page.getByRole("dialog", { name });
   const waitFor = async (selector, options = {}) => selector.waitFor({ timeout: 10000, ...options });
   const stretch = () => modal("Settings").getByRole("checkbox", { name: "Stretch to fill", exact: true });
+  const repeat = () => modal("Settings").getByRole("checkbox", { name: "Repeat videos under 60 seconds", exact: true });
   const openFolder = async folder => {
     await card("Open folder").click();
     const dialog = modal("Open folder");
@@ -362,7 +400,7 @@ export async function smoke(target, archive) {
     await filter.selectOption("video");
     await card("seek.mp4").click();
     const loop = modal("seek.mp4");
-    await checkSeekControls(loop);
+    await checkRepeat(loop, 24, true);
     const loopBaseline = await mediaWidth(loop);
     await zoomBothWays(loop);
     await wheel(loop.locator(".viewer-stage"), -120);
@@ -376,6 +414,13 @@ export async function smoke(target, archive) {
     const ordinaryWidth = await mediaWidth(video);
     await wheel(video.locator(".viewer-stage"), -120);
     assert.equal(await mediaWidth(video), ordinaryWidth, "Ordinary video retains its size");
+    await checkRepeat(video, 4, true);
+    await video.getByRole("button", { name: "Next", exact: true }).click();
+    const minute = modal("threshold.mp4");
+    await checkSeekControls(minute, 60);
+    await checkRepeat(minute, 60, false);
+    await minute.getByRole("button", { name: "Previous", exact: true }).click();
+    await checkRepeat(video, 4, true);
     await video.getByRole("button", { name: "Previous", exact: true }).click();
     assert.equal(await mediaWidth(loop), loopBaseline, "Item changes reset zoom");
     await page.keyboard.press("Escape");
@@ -388,6 +433,8 @@ export async function smoke(target, archive) {
     const settings = modal("Settings");
     assert.equal(await stretch().isChecked(), true);
     await stretch().uncheck();
+    assert.equal(await repeat().isChecked(), true);
+    await repeat().uncheck();
     await settings.getByText("License notices", { exact: true }).click();
     const notice = settings.getByRole("region", { name: "License notice text" });
     await waitFor(notice.filter({ hasText: "END OF TERMS AND CONDITIONS" }));
@@ -404,6 +451,10 @@ export async function smoke(target, archive) {
     await page.keyboard.press("Escape");
     await waitFor(settings, { state: "hidden" });
     steps.push("embedded license notices are readable offline from Settings");
+
+    await card("silent.mp4").click();
+    await checkRepeat(video, 4, false);
+    await page.keyboard.press("Escape");
 
     await card("red.png").click();
     await pixel(open.getByRole("img", { name: "red.png" }));
@@ -458,7 +509,9 @@ export async function smoke(target, archive) {
     assert.equal(await view.inputValue(), "grid", "A saved Grid preference survives reopening");
     await card("Settings").click();
     assert.equal(await stretch().isChecked(), false, "An unchecked preference survives reopening");
+    assert.equal(await repeat().isChecked(), false, "The disabled repeat preference survives reopening");
     await stretch().check();
+    await repeat().check();
     await page.keyboard.press("Escape");
     await filter.selectOption("favorites");
     await waitFor(card("red.png"));
@@ -469,6 +522,7 @@ export async function smoke(target, archive) {
     await waitFor(card("red.png"));
     await card("Settings").click();
     assert.equal(await stretch().isChecked(), true, "A checked preference survives reopening");
+    assert.equal(await repeat().isChecked(), true, "The enabled repeat preference survives reopening");
     await page.keyboard.press("Escape");
     await openFolder(loopFolder);
     await card("seek.mp4").click();
@@ -476,6 +530,7 @@ export async function smoke(target, archive) {
     await page.keyboard.press("Escape");
     await stop();
     steps.push("native-size image opt-out, persisted view and sizing preferences, zoom with the loop directory as gallery root");
+    steps.push("default repeat for short videos, exact 60-second cutoff, repeat opt-out and persistence");
     for (const [file, hash] of originals) assert.equal(digest(await readFile(file)), hash, path.basename(file));
     assert.deepEqual(external, [], "Chromium product requests stay local");
     assert.deepEqual(observations, [], "Browser script errors");

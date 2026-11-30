@@ -13,6 +13,7 @@ import Icon from "./Icon";
 interface Props {
   asset: Asset;
   stretchToFill: boolean;
+  repeatShortVideos: boolean;
   isLoop: boolean;
   position: number;
   count: number;
@@ -24,14 +25,14 @@ interface Props {
 }
 
 function initialMediaState(key: string) {
-  return { key, failed: false, canSeek: false, scaleStep: 0 };
+  return { key, failed: false, canSeek: false, shortVideo: false, scaleStep: 0 };
 }
 
 function canSeekWithin(video: HTMLVideoElement) {
   return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
 }
 
-export default function Viewer({ asset, stretchToFill, isLoop, position, count, previous, next, close, favorite, facts }: Props) {
+export default function Viewer({ asset, stretchToFill, repeatShortVideos, isLoop, position, count, previous, next, close, favorite, facts }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -87,9 +88,13 @@ export default function Viewer({ asset, stretchToFill, isLoop, position, count, 
   }, [key, zoomable]);
 
   const markFailed = () => setMedia(current => current.key === key ? { ...current, failed: true, canSeek: false } : current);
-  function syncSeekAvailability(video: HTMLVideoElement) {
+  function syncVideoState(video: HTMLVideoElement) {
     const canSeek = canSeekWithin(video);
-    setMedia(current => current.key === key && current.canSeek !== canSeek ? { ...current, canSeek } : current);
+    const shortVideo = video.duration > 0 && video.duration < 60;
+    setMedia(current => {
+      if (current.key !== key || (current.canSeek === canSeek && current.shortVideo === shortVideo)) return current;
+      return { ...current, canSeek, shortVideo };
+    });
   }
   function seekBy(seconds: number) {
     const video = videoRef.current;
@@ -117,13 +122,14 @@ export default function Viewer({ asset, stretchToFill, isLoop, position, count, 
         role={zoomedIn ? "region" : undefined} aria-label={zoomedIn ? "Zoomed media" : undefined}>
         {media.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
           : isVideo ? <video className={mediaClass} style={mediaStyle} key={key} ref={videoRef} controls autoPlay playsInline src={mediaUrl(asset)}
+            loop={repeatShortVideos && media.shortVideo}
             onError={markFailed}
-            onDurationChange={e => syncSeekAvailability(e.currentTarget)}
-            onProgress={e => syncSeekAvailability(e.currentTarget)}
-            onCanPlay={e => syncSeekAvailability(e.currentTarget)}
+            onDurationChange={e => syncVideoState(e.currentTarget)}
+            onProgress={e => syncVideoState(e.currentTarget)}
+            onCanPlay={e => syncVideoState(e.currentTarget)}
             onLoadedMetadata={e => {
               const v = e.currentTarget;
-              syncSeekAvailability(v);
+              syncVideoState(v);
               facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
             }} />
           : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}

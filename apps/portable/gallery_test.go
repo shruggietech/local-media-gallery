@@ -64,7 +64,7 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.close()
-	if first.cfg.View != "tiled" || !first.cfg.StretchToFill {
+	if first.cfg.View != "tiled" || !first.cfg.StretchToFill || !first.cfg.RepeatShortVideos {
 		t.Fatalf("fresh gallery defaults = %+v", first.cfg)
 	}
 	second, err := openGallery(folder, profile, "second")
@@ -72,11 +72,11 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.close()
-	if _, err := first.updateConfig([]byte(`{"theme":"dark","stretchToFill":false}`)); err != nil {
+	if _, err := first.updateConfig([]byte(`{"theme":"dark","stretchToFill":false,"repeatShortVideos":false}`)); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := second.updateConfig([]byte(`{"view":"list"}`))
-	if err != nil || cfg.View != "list" || cfg.Theme != "dark" || cfg.StretchToFill {
+	if err != nil || cfg.View != "list" || cfg.Theme != "dark" || cfg.StretchToFill || cfg.RepeatShortVideos {
 		t.Fatalf("config = %+v, error = %v", cfg, err)
 	}
 	reopened, err := openGallery(folder, profile, "reopened")
@@ -84,7 +84,7 @@ func TestTwoWindowsMergePreferencePatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.close()
-	if reopened.cfg.View != "list" || reopened.cfg.StretchToFill {
+	if reopened.cfg.View != "list" || reopened.cfg.StretchToFill || reopened.cfg.RepeatShortVideos {
 		t.Fatalf("reopened gallery settings = %+v", reopened.cfg)
 	}
 }
@@ -110,7 +110,8 @@ func TestLegacySettingsKeepSavedGridAndUseViewerDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.close()
-	if reopened.cfg.View != "grid" || reopened.cfg.Theme != "dark" || !reopened.cfg.ShowNames || !reopened.cfg.StretchToFill {
+	cfg := reopened.cfg
+	if cfg.View != "grid" || cfg.Theme != "dark" || !cfg.ShowNames || !cfg.StretchToFill || !cfg.RepeatShortVideos {
 		t.Fatalf("reopened legacy gallery settings = %+v", reopened.cfg)
 	}
 }
