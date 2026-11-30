@@ -251,12 +251,15 @@ export async function verifyPortableMedia(target, archive) {
         throw new Error(label + " failed: " + String(error));
       }
     };
-    const checkBothSurfaces = async (name, colors, source = "live") => {
-      await checkImage(name, "thumbnail", source, { colors });
+    const checkBothSurfaces = async (name, colors, { thumbnailSource = "live", viewerColors = colors } = {}) => {
+      await checkImage(name, "thumbnail", thumbnailSource, { colors });
       await card(name).click();
-      await checkImage(name, "viewer", source, { colors });
+      await checkImage(name, "viewer", "live", { colors: viewerColors });
       await closeViewer(name);
     };
+    const checkWithThumbnailAnimationOff = name => checkBothSurfaces(name, ["red"], {
+      thumbnailSource: "frozen", viewerColors: ["red", "blue"],
+    });
 
     await start();
     phase = "video discovery and playback";
@@ -281,18 +284,18 @@ export async function verifyPortableMedia(target, archive) {
     for (const name of animated) await checkBothSurfaces(name, ["red", "blue"]);
     report.checks.push("Still WebP pixels and rendered frame changes in large WebP, GIF and APNG");
 
-    phase = "animation disabled";
+    phase = "thumbnail animation disabled";
     await setAnimation(false);
     await checkBothSurfaces(still, ["green"]);
-    for (const name of animated) await checkBothSurfaces(name, ["red"], "frozen");
-    report.checks.push("Opt-out keeps the first animated frame on both surfaces and leaves still WebP unchanged");
+    for (const name of animated) await checkWithThumbnailAnimationOff(name);
+    report.checks.push("Opt-out freezes thumbnails, while the viewer animates and still WebP remains unchanged");
 
-    phase = "frozen frame dimensions";
+    phase = "thumbnail and viewer dimensions";
     await checkImage(wide, "thumbnail", "frozen", { dimensions: [512, 1] });
     await card(wide).click();
-    await checkImage(wide, "viewer", "frozen", { dimensions: [8192, 16] });
+    await checkImage(wide, "viewer", "live", { dimensions: [8192, 16] });
     await closeViewer(wide);
-    report.checks.push("Frozen viewer keeps the 8192-pixel frame and the gallery thumbnail remains bounded");
+    report.checks.push("Viewer loads the 8192-pixel original and the frozen gallery thumbnail remains bounded");
 
     phase = "animation opt-out after restart";
     await stop();
@@ -300,14 +303,14 @@ export async function verifyPortableMedia(target, archive) {
     await openSettings();
     assert.equal(await preference.isChecked(), false, "The opt-out persists after host restart");
     await closeSettings();
-    await checkBothSurfaces(animated[0], ["red"], "frozen");
+    await checkWithThumbnailAnimationOff(animated[0]);
     await card(videos[0][0]).click();
     report.videos.push(await checkVideo(browser, context, viewer(videos[0][0]), ...videos[0]));
     await closeViewer(videos[0][0]);
     phase = "animation re-enabled after restart";
     await setAnimation(true);
     await checkBothSurfaces(animated[0], ["red", "blue"]);
-    report.checks.push("Stored opt-out survives restart, preserves WebM playback, and allows motion when reenabled");
+    report.checks.push("Stored thumbnail opt-out survives restart and preserves viewer image animation and WebM playback");
 
     phase = "gallery animation budget";
     const budgetFixtures = Array.from({ length: 7 }, (_, index) => "budget-" + index + ".webp");

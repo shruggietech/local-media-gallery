@@ -343,7 +343,6 @@ export default function App() {
     {picker && <FolderDialog root={snapshot.root} onOpen={open} onClose={() => setPicker(false)} />}
     {active && <Viewer asset={active} position={index + 1} count={items.length} stretchToFill={cfg.stretchToFill}
       repeatShortVideos={cfg.repeatShortVideos}
-      displayAnimatedImages={cfg.displayAnimatedImages}
       isLoop={rootName === "_loops" || active.dir.split("/").includes("_loops")}
       previous={index > 0 ? () => setSelected(items[index - 1].id) : undefined}
       next={index < items.length - 1 ? () => setSelected(items[index + 1].id) : undefined}
