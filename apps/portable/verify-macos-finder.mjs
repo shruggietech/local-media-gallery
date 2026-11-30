@@ -163,13 +163,18 @@ async function probeOpenAnyway(directory, verified, windowTool, evidence, observ
   const receipt = { kind: "approval-unobserved" };
   if (!windowTool || !observedAlert) return receipt;
 
-  const initial = await readDesktop(evidence, "01-finder-blocked", windowTool);
-  const dismiss = knownButton(initial, "Cancel") || knownButton(initial, "Done");
-  if (damageWarning.test(initial.text) && dismiss) {
-    receipt.dismissal = desktopInput(windowTool, "--click", dismiss);
-    if (receipt.dismissal.code !== 0) return receipt;
-    await delay(350);
+  let desktop = await readDesktop(evidence, "01-finder-blocked", windowTool);
+  receipt.dismissal = [];
+  for (const action of ["--click", "--click", "--escape"]) {
+    const dismiss = knownButton(desktop, "Cancel") || knownButton(desktop, "Done");
+    if (!damageWarning.test(desktop.text) || !dismiss) break;
+    const input = action === "--escape" ? probe(windowTool, [action]) : desktopInput(windowTool, "--click", dismiss);
+    receipt.dismissal.push({ action, ...input });
+    if (input.code !== 0) break;
+    await delay(700);
+    desktop = await readDesktop(evidence, "01-after-dismissal", windowTool);
   }
+  receipt.dismissed = !damageWarning.test(desktop.text);
 
   receipt.settings = probe("/usr/bin/open", ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"]);
   if (receipt.settings.code !== 0) return receipt;
@@ -182,7 +187,7 @@ async function probeOpenAnyway(directory, verified, windowTool, evidence, observ
     const inPrivacyPane = /Privacy\s*&\s*Security/i.test(settings.text);
     securityObserved = inPrivacyPane && securitySection.test(settings.text);
     const button = knownButton(settings, "Open Anyway");
-    if (securityObserved && button && appLabel.test(settings.text)) {
+    if (securityObserved && receipt.dismissed && button && appLabel.test(settings.text)) {
       receipt.offer = settings.screenshot;
       const after = await inspectLaunch(directory, verified, windowTool, async () => {
         const choose = desktopInput(windowTool, "--click", button);
@@ -222,7 +227,9 @@ async function probeOpenAnyway(directory, verified, windowTool, evidence, observ
     await delay(500);
   }
   receipt.security = settings?.screenshot;
-  if (securityObserved && !knownButton(settings, "Open Anyway")) receipt.kind = "approval-not-offered";
+  receipt.dialogOverlay = damageWarning.test(settings?.text || "") ||
+    /does not have permission to open/i.test(settings?.text || "");
+  if (securityObserved && !receipt.dialogOverlay && !knownButton(settings, "Open Anyway")) receipt.kind = "approval-not-offered";
   return receipt;
 }
 
@@ -360,7 +367,7 @@ let downloaded;
 if (checkOpenAnyway) {
   try {
     const { browserDownloadAndExtract } = await import("./macos-browser-download.mjs");
-    downloaded = await browserDownloadAndExtract(path.resolve(archive), path.join(work, "browser-download"));
+    downloaded = await browserDownloadAndExtract(path.resolve(archive), path.join(work, "browser-download"), evidence);
     receipt.browserDownload = downloaded.receipt;
   } catch (error) {
     receipt.browserDownload = { kind: "download-unobserved", error: redact(error.message), ...(error.receipt && { evidence: error.receipt }) };

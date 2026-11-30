@@ -4,6 +4,14 @@ import Foundation
 import Vision
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments == ["--escape"] {
+    guard CGPreflightPostEventAccess() else { exit(1) }
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.07)
+    }
+    exit(0)
+}
 if arguments.first == "--click" || arguments.first == "--scroll" {
     guard arguments.count == 3, let x = Double(arguments[1]), let y = Double(arguments[2]),
           (0...1).contains(x), (0...1).contains(y), CGPreflightPostEventAccess() else {
@@ -13,8 +21,12 @@ if arguments.first == "--click" || arguments.first == "--scroll" {
     let display = CGDisplayBounds(CGMainDisplayID())
     let point = CGPoint(x: display.minX + CGFloat(x) * display.width, y: display.minY + CGFloat(y) * display.height)
     if arguments[0] == "--click" {
+        let source = CGEventSource(stateID: .hidSystemState)
         for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            let mouse = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            mouse?.setIntegerValueField(.mouseEventClickState, value: 1)
+            mouse?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.07)
         }
     } else {
         let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -680, wheel2: 0, wheel3: 0)

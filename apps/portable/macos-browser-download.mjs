@@ -2,14 +2,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { requireIsolatedDesktop } from "../../scripts/desktop-isolation.mjs";
 import { command, digest, hostTarget, targets } from "./build.mjs";
 
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const archiveUtility = "/System/Library/CoreServices/Applications/Archive Utility.app";
 const target = "macos-arm64";
 const bundleName = "LocalMediaGallery.app";
 
@@ -46,7 +48,31 @@ async function waitFor(probe, what, seconds) {
   throw new Error("Timed out waiting for " + what);
 }
 
-export async function browserDownloadAndExtract(archive, work) {
+async function extractionFailure(downloads, evidence) {
+  const diagnostics = {};
+  if (evidence) {
+    try {
+      const filename = "03-browser-archive-extraction.png";
+      const file = path.join(evidence, filename);
+      command("/usr/sbin/screencapture", ["-x", file], { timeout: 3000 });
+      const screenshot = await readFile(file);
+      assert.equal(screenshot.subarray(1, 4).toString(), "PNG");
+      diagnostics.screenshot = filename;
+    } catch (error) {
+      diagnostics.screenshotError = error.message;
+    }
+  }
+  diagnostics.downloadDirectoryEntries = await readdir(downloads).catch(() => []);
+  try {
+    diagnostics.archiveUtilityLog = command("/usr/bin/log", ["show", "--last", "45s", "--style", "compact", "--info", "--predicate",
+      '(process == "Archive Utility" OR process == "ArchiveService" OR process == "CoreServicesUIAgent")'], { timeout: 4000 }).slice(-8000);
+  } catch (error) {
+    diagnostics.archiveUtilityLogError = error.message;
+  }
+  return diagnostics;
+}
+
+export async function browserDownloadAndExtract(archive, work, evidence) {
   requireIsolatedDesktop();
   assert.equal(hostTarget, target);
   await mkdir(work, { recursive: true });
@@ -55,14 +81,12 @@ export async function browserDownloadAndExtract(archive, work) {
 
   const name = path.basename(archive);
   assert.match(name, /^[A-Za-z0-9._-]+\.tar\.gz$/);
-  const downloads = path.join(work, "Chrome downloads");
   const profile = path.join(work, "Chrome profile");
   const defaultProfile = path.join(profile, "Default");
-  const downloaded = path.join(downloads, name);
   const receipt = {
     archive: name,
     transport: "Chrome system download from an HTTP loopback attachment",
-    extraction: "Finder open of the downloaded tar.gz with its macOS default handler",
+    extraction: "open the downloaded tar.gz in place with macOS Archive Utility",
     quarantine: { archive: null, bundle: null, executable: null },
     requests: 0,
   };
@@ -78,7 +102,11 @@ export async function browserDownloadAndExtract(archive, work) {
     receipt.revision = build.revision;
     receipt.expectedExecutableSHA256 = build.sha256;
 
-    await Promise.all([mkdir(downloads), mkdir(defaultProfile, { recursive: true })]);
+    const downloadRoot = path.join(homedir(), "Downloads");
+    await Promise.all([mkdir(downloadRoot, { recursive: true }), mkdir(defaultProfile, { recursive: true })]);
+    const downloads = await mkdtemp(path.join(downloadRoot, "LocalMediaGalleryCandidate-"));
+    const downloaded = path.join(downloads, name);
+    receipt.downloadDirectory = path.join("~/Downloads", path.basename(downloads));
     await writeFile(path.join(defaultProfile, "Preferences"), JSON.stringify({
       download: { default_directory: downloads, prompt_for_download: false },
     }));
@@ -123,26 +151,27 @@ export async function browserDownloadAndExtract(archive, work) {
       server.closeAllConnections();
     }
 
-    command("/usr/bin/osascript", [
-      "-e", "on run argv",
-      "-e", "set archiveFile to POSIX file (item 1 of argv) as alias",
-      "-e", 'tell application id "com.apple.finder" to open archiveFile',
-      "-e", "end run", downloaded,
-    ], { timeout: 12000 });
-    const directory = await waitFor(async () => {
-      const entries = await readdir(downloads, { withFileTypes: true });
-      const parents = [downloads, ...entries.filter(entry => entry.isDirectory() && !entry.name.endsWith(".app"))
-        .map(entry => path.join(downloads, entry.name))];
-      for (const parent of parents) {
-        const extractedBuild = await readIfPresent(path.join(parent, "BUILD.json"));
-        const executable = path.join(parent, build.executable);
-        const extractedBinary = await readIfPresent(executable);
-        if (!extractedBuild || !extractedBinary) continue;
-        receipt.executableSHA256 = digest(extractedBinary);
-        if (receipt.executableSHA256 !== build.sha256 || extractedBuild.toString("utf8") !== metadata) continue;
-        return realpath(parent);
-      }
-    }, "the exact Archive Utility output", 25);
+    let directory;
+    try {
+      command("/usr/bin/open", ["-a", archiveUtility, downloaded], { timeout: 12000 });
+      directory = await waitFor(async () => {
+        const entries = await readdir(downloads, { withFileTypes: true });
+        const parents = [downloads, ...entries.filter(entry => entry.isDirectory() && !entry.name.endsWith(".app"))
+          .map(entry => path.join(downloads, entry.name))];
+        for (const parent of parents) {
+          const extractedBuild = await readIfPresent(path.join(parent, "BUILD.json"));
+          const executable = path.join(parent, build.executable);
+          const extractedBinary = await readIfPresent(executable);
+          if (!extractedBuild || !extractedBinary) continue;
+          receipt.executableSHA256 = digest(extractedBinary);
+          if (receipt.executableSHA256 !== build.sha256 || extractedBuild.toString("utf8") !== metadata) continue;
+          return realpath(parent);
+        }
+      }, "the exact Archive Utility output", 25);
+    } catch (error) {
+      receipt.extractionFailure = await extractionFailure(downloads, evidence);
+      throw error;
+    }
     const executable = path.join(directory, build.executable);
     receipt.quarantine.bundle = await observeQuarantine(path.join(directory, bundleName));
     receipt.quarantine.executable = quarantine(executable);
