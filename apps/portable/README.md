@@ -5,13 +5,12 @@ uses a dedicated app window in an installed Microsoft Edge, Google Chrome,
 Brave, or Chromium browser. The browser determines which formats it can
 display or play.
 
-| Candidate | Launch |
+| Release target | Launch |
 | --- | --- |
 | Windows x64 | In File Explorer, use **Extract All** on the ZIP and double-click **LocalMediaGallery.exe**. Windows may show a trust prompt for an unsigned executable. |
 | Linux x64 | Extract the tar.gz, then run `./LocalMediaGallery` from the extracted folder in a desktop session. A supported browser must be on the executable search path. |
-| macOS Apple Silicon | In Finder, double-click the tar.gz and open **LocalMediaGallery.app** from the extracted folder. Install a supported browser in **Applications**. This candidate has no Developer ID signature or notarization, so macOS may block first launch. |
 
-Place the executable or Mac app alongside the media, or choose **Open folder**
+Place the executable alongside the media, or choose **Open folder**
 in the toolbar. **Folder path** accepts a path directly if the native picker
 is unavailable.
 
@@ -35,3 +34,7 @@ Run `npm ci` and `node apps/portable/build.mjs native` on the target host
 to build its archive. The build uses Go 1.26.11 and the host's tar tool.
 After installing Playwright Chromium, run `node apps/portable/qualify.mjs`
 on the target host for the extracted-archive smoke test.
+
+The Apple Silicon build remains available for development. On macOS 15.8.2,
+Finder blocked the downloaded unsigned app, and System Settings offered no
+per-app approval. The portable release targets Windows and Linux.

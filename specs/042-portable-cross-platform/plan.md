@@ -14,3 +14,14 @@
 
 The slice leaves the formal release version and prior published releases in
 place. Desktop actions and runtime tests run on the authorized hosted workers.
+
+## Release handoff
+
+The upcoming portable release targets `windows-x64` as one ZIP and
+`linux-x64` as one tar.gz, qualified on Ubuntu 24.04. This is the release
+matrix for S043.
+
+The owner ruled out signing. Finder blocked the unsigned Mac app downloaded
+in Chrome and extracted with Archive Utility. Apple’s per-app approval was
+unavailable. The `macos-arm64` development build and S042 test evidence are
+retained for reproduction. See [verification](verification.md).

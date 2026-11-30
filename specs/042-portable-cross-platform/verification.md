@@ -66,3 +66,20 @@ Both runtime jobs finished within the 660-second advisory target and
 900-second hard limit with the 15-second finalization reserve. Windows ran
 the package build on the hosted worker. S042 is a candidate. Public macOS
 first-open trust remains a release issue.
+
+## Download follow-up and release decision
+
+On November 30, 2026, [the hosted first-open follow-up](https://github.com/shruggietech/local-media-gallery/actions/runs/46375091402)
+used the exact Mac archive above. Chrome downloaded the archive from a local
+HTTP endpoint on the Mac runner. Archive Utility extracted the download with
+the OS download marker intact on the bundle and executable. The archive and
+executable SHA-256 digests matched the original S042 artifact.
+
+Finder blocked the extracted app, displaying “LocalMediaGallery is damaged
+and can’t be opened.” After dismissing the alert, the Security section of
+Privacy & Security showed no **Open Anyway** option. Gatekeeper remained
+enabled. The screenshots and test receipt are in the
+[first-open evidence](https://github.com/shruggietech/local-media-gallery/actions/runs/46375091402/artifacts/15356810425).
+
+The portable release matrix is now Windows x64 and Linux x64. The Mac result
+is retained as development evidence.
