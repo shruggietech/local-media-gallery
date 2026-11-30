@@ -31,9 +31,10 @@ external review rounds, with an owner merge handoff.
    A missing value uses the enabled default, while false remains false.
 3. Use the browser's actual image frame metadata for animated candidates.
    Preserve the original source for moving images when enabled. Decode frame
-   zero into a static image when disabled, retaining image dimensions for the
-   viewer. Use the browser's default frame only when explicit frame decoding
-   is unavailable. Guard decode results with asset identity, preferences and
+   zero into a static image when disabled, retaining native output resolution
+   in the viewer and sizing smaller thumbnails. Use the browser's default
+   frame only when explicit frame decoding is unavailable. Guard decode
+   results with asset identity, preferences and
    cancellation. Reuse the bounded thumbnail queue and keep viewer-size
    first frames out of the thumbnail cache.
 4. Reuse the fixture set to check gallery and viewer motion, a large preview,

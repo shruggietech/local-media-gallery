@@ -15,7 +15,8 @@ import { extractPortable, readyAddress, seek, terminal, withDeadline } from "./s
 const videos = [["codec-vp8.webm", "vp8"], ["codec-vp9.webm", "vp9"]];
 const animated = ["animated-large.webp", "animated-colors.gif", "animated-poster.png"];
 const still = "still.webp";
-const fixtures = [...videos.map(([name]) => name), ...animated, still];
+const wide = "animated-wide.png";
+const fixtures = [...videos.map(([name]) => name), ...animated, still, wide];
 
 async function renderedColor(locator) {
   await locator.scrollIntoViewIfNeeded();
@@ -180,7 +181,7 @@ export async function verifyPortableMedia(target, archive) {
       ended = terminal(child);
       void ended.catch(() => {});
       address = new URL(await withDeadline(readyAddress(child), 10000, "Media qualification host startup"));
-      await page.goto(address);
+      await page.goto(address.href);
       await card(still).waitFor();
     };
     const stop = async () => {
@@ -226,6 +227,17 @@ export async function verifyPortableMedia(target, archive) {
     await checkBothSurfaces(still, ["green"]);
     for (const name of animated) await checkBothSurfaces(name, ["red"]);
     report.checks.push("Opt-out keeps the first animated frame on both surfaces and leaves still WebP unchanged");
+
+    const decodedSize = async img => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    };
+    assert.deepEqual(await thumbnail(wide).evaluate(decodedSize), [512, 1], "Frozen gallery preview remains bounded");
+    await card(wide).click();
+    const wideImage = viewer(wide).getByRole("img", { name: wide, exact: true });
+    assert.deepEqual(await wideImage.evaluate(decodedSize), [8192, 16], "Frozen viewer preserves original frame dimensions");
+    await closeViewer(wide);
+    report.checks.push("Frozen viewer keeps the 8192-pixel frame and the gallery thumbnail remains bounded");
 
     await stop();
     await start();

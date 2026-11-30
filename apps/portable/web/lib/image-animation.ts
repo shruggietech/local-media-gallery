@@ -41,13 +41,13 @@ async function encodeStill(
   source: VideoFrame | ImageBitmap,
   w: number,
   h: number,
-  maxDimension: number,
+  maxDimension: number | undefined,
   signal: AbortSignal,
 ): Promise<FrozenFrame | undefined> {
   const canvas = document.createElement("canvas");
   try {
     if (signal.aborted || !w || !h) return;
-    const scale = Math.min(1, maxDimension / Math.max(w, h));
+    const scale = maxDimension === undefined ? 1 : Math.min(1, maxDimension / Math.max(w, h));
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
     const context = canvas.getContext("2d");
@@ -84,7 +84,7 @@ async function inspectTrack(
   type: string,
   data: ReadableStream<Uint8Array>,
   freeze: boolean,
-  maxDimension: number,
+  maxDimension: number | undefined,
   signal: AbortSignal,
 ): Promise<ImageMotion> {
   const decoder = new Decoder({ type, data, preferAnimation: true });
@@ -115,7 +115,7 @@ export async function inspectImageMotion(
   asset: Asset,
   freeze: boolean,
   signal: AbortSignal,
-  maxDimension = 4096,
+  maxDimension?: number,
 ): Promise<ImageMotion> {
   if (!isAnimationCandidate(asset)) return { kind: "static" };
   if (signal.aborted) return { kind: "unknown" };
