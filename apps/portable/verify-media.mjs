@@ -62,16 +62,18 @@ async function directBrowserDecode(browser, bytes) {
   try {
     return await diagnostic.evaluate(async source => {
       const element = document.createElement("video");
+      document.body.append(element);
       return await new Promise(resolve => {
         const finish = () => {
           clearTimeout(timeout);
-          resolve({ width: element.videoWidth, height: element.videoHeight, error: element.error?.message });
+          resolve({ width: element.videoWidth, height: element.videoHeight, time: element.currentTime, error: element.error?.message });
         };
         const timeout = setTimeout(finish, 5000);
-        element.addEventListener("loadeddata", finish, { once: true });
+        element.addEventListener("timeupdate", () => { if (element.currentTime > 0.1) finish(); });
         element.addEventListener("error", finish, { once: true });
+        element.muted = true;
         element.src = source;
-        element.load();
+        void element.play().catch(finish);
       });
     }, "data:video/webm;base64," + bytes.toString("base64"));
   } finally {
