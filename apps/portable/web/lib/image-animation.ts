@@ -83,7 +83,6 @@ async function inspectTrack(
   Decoder: RasterDecoderConstructor,
   type: string,
   data: ReadableStream<Uint8Array>,
-  freeze: boolean,
   maxDimension: number | undefined,
   signal: AbortSignal,
 ): Promise<ImageMotion> {
@@ -101,7 +100,6 @@ async function inspectTrack(
     if (track.frameCount === 0 || (track.animated && track.frameCount === 1)) await complete;
     if (track.frameCount === 0) return { kind: "unknown" };
     if (track.frameCount === 1) return { kind: "static" };
-    if (!freeze) return { kind: "animated" };
     const { image } = await decoder.decode({ frameIndex: 0 });
     const first = await encodeStill(image, image.displayWidth, image.displayHeight, maxDimension, signal);
     return { kind: "animated", ...first };
@@ -113,7 +111,6 @@ async function inspectTrack(
 
 export async function inspectImageMotion(
   asset: Asset,
-  freeze: boolean,
   signal: AbortSignal,
   maxDimension?: number,
 ): Promise<ImageMotion> {
@@ -130,19 +127,16 @@ export async function inspectImageMotion(
     if (Decoder && await Decoder.isTypeSupported(type)) {
       const response = await load();
       if (!response.ok || !response.body) return { kind: "unknown" };
-      return await inspectTrack(Decoder, type, response.body, freeze, maxDimension, controller.signal);
+      return await inspectTrack(Decoder, type, response.body, maxDimension, controller.signal);
     }
-    if (freeze) {
-      // The bitmap API decodes the format's default still image or its first frame.
-      const response = await load();
-      if (!response.ok) return { kind: "unknown" };
-      const bytes = await response.blob();
-      if (controller.signal.aborted) return { kind: "unknown" };
-      const image = await createImageBitmap(bytes);
-      const first = await encodeStill(image, image.width, image.height, maxDimension, controller.signal);
-      return { kind: "unknown", ...first };
-    }
-    return { kind: "unknown" };
+    // The bitmap API decodes the format's default still image or its first frame.
+    const response = await load();
+    if (!response.ok) return { kind: "unknown" };
+    const bytes = await response.blob();
+    if (controller.signal.aborted) return { kind: "unknown" };
+    const image = await createImageBitmap(bytes);
+    const first = await encodeStill(image, image.width, image.height, maxDimension, controller.signal);
+    return { kind: "unknown", ...first };
   } catch {
     return { kind: "unknown" };
   } finally {

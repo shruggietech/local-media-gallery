@@ -37,6 +37,10 @@ external review rounds, with an owner merge handoff.
    results with asset identity, preferences and
    cancellation. Reuse the bounded thumbnail queue and keep viewer-size
    first frames out of the thumbnail cache.
+   The second review added an active gallery budget for large previews. Use
+   a viewport observer to grant up to four live sources and show bounded
+   first frames in the other cards. Opening a viewer image can animate it
+   with the setting enabled.
 4. Reuse the fixture set to check gallery and viewer motion, a large preview,
    first-frame colors, a same-format still image, video, and saved behavior
    after reopening. Preserve the package and startup tests alongside the new

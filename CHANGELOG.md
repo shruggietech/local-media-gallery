@@ -6,6 +6,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - **Display animated images** is enabled by default. Turn it off in Settings
   to show each animated image's first frame in the gallery and viewer.
+  Large gallery previews animate only in view, up to four at a time.
 - 2026-11-30: Qualify VP8 and VP9 WebM playback and still and animated WebP
   rendering in the extracted gallery on hosted Ubuntu and Windows.
 

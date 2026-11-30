@@ -252,6 +252,46 @@ export async function verifyPortableMedia(target, archive) {
     await preference.check();
     await closeSettings();
     await checkBothSurfaces(animated[0], ["red", "blue"]);
+    const budgetFixtures = Array.from({ length: 7 }, (_, index) => "budget-" + index + ".webp");
+    await Promise.all(budgetFixtures.map(name => copyFile(path.join(gallery, animated[0]), path.join(gallery, name))));
+    await page.setViewportSize({ width: 1520, height: 1050 });
+    await page.getByRole("combobox", { name: "View", exact: true }).selectOption("grid");
+    const search = page.getByRole("searchbox", { name: "Search", exact: true });
+    await search.fill("budget-");
+    await card("Refresh").click();
+
+    const budget = await page.waitForFunction(count => {
+      const viewport = document.querySelector(".gallery-scroll")?.getBoundingClientRect();
+      if (!viewport) return false;
+      const buttons = [...document.querySelectorAll('.open-media[aria-label^="budget-"]')];
+      if (buttons.length !== count) return false;
+      const live = [];
+      const frozen = [];
+      for (const button of buttons) {
+        const image = button.parentElement.querySelector(".preview.is-loaded img");
+        const bounds = image?.getBoundingClientRect();
+        const name = button.getAttribute("aria-label");
+        if (!bounds || !image.complete || !image.naturalWidth ||
+            bounds.top >= viewport.bottom || bounds.bottom <= viewport.top) return false;
+        if (image.src.startsWith("blob:")) frozen.push(name);
+        else if (image.src.startsWith(location.origin + "/media/")) live.push(name);
+      }
+      return live.length === 4 && frozen.length === count - 4 && { live, frozen };
+    }, budgetFixtures.length, { timeout: 15000 });
+    const budgetResult = await budget.jsonValue();
+    await budget.dispose();
+    const onDemand = budgetResult.frozen[0];
+    await card(onDemand).click();
+    await checkImage(viewer(onDemand).getByRole("img", { name: onDemand, exact: true }), "Budgeted image in viewer", ["red", "blue"]);
+    await closeViewer(onDemand);
+    await search.fill(onDemand);
+    await page.waitForFunction(name => {
+      const button = [...document.querySelectorAll(".open-media")].find(node => node.getAttribute("aria-label") === name);
+      const image = button?.parentElement.querySelector(".preview.is-loaded img");
+      return image?.src.startsWith(location.origin + "/media/");
+    }, onDemand, { timeout: 10000 });
+    report.checks.push("Seven visible large animated cards share four live sources. A frozen card plays in the viewer and gains a slot when filtered");
+
     await stop();
     assert.deepEqual(external, [], "Media verification stays loopback-only");
     assert.deepEqual(errors, [], "No client errors");

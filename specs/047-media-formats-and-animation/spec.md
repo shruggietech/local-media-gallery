@@ -47,7 +47,8 @@ same-format still image and video.
   gallery and viewer, including large images that used static thumbnails.
   Disabled images use deterministic first-frame previews on both surfaces.
   The viewer retains the native resolution and thumbnails use their existing
-  display-size bound.
+  display-size bound. Up to four visible large previews animate at once.
+  Additional large previews show the first frame until a slot is available.
 - **FR-005**: Keep still image presentation, video player behavior, existing
   zoom and sizing, and the rooted authenticated media routes. Handle cancelled,
   replaced and failed decodes without showing motion in a disabled gallery.
@@ -61,7 +62,9 @@ same-format still image and video.
   fixtures and render the still and animated WebP fixtures.
 - **SC-002**: An enabled animation visibly advances on both surfaces, including
   a large preview. Disabled animations hold their distinct first-frame pixels,
-  and an image wider than 4096 pixels retains its width in the viewer.
+  and an image wider than 4096 pixels retains its width in the viewer. Seven
+  visible large previews share four live sources and retain first frames in
+  the other three. An image can animate when opened from a frozen thumbnail.
 - **SC-003**: The persisted false preference survives gallery reopening. Stills
   and videos remain usable with either setting.
 - **SC-004**: The one PR passes hosted qualification and contains evidence of

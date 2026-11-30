@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from "react";
+import type { RefObject } from "react";
 import { assetKey, mediaUrl } from "./api";
 import { inspectImageMotion, isAnimationCandidate } from "./image-animation";
 import type { Asset, MediaFacts } from "./types";
@@ -7,13 +8,15 @@ import type { Asset, MediaFacts } from "./types";
 interface Preview {
   image: Blob;
   facts: MediaFacts;
+  animated?: boolean;
 }
 
 type PreviewMode = "thumbnail" | "animation" | "frozen-thumbnail" | "frozen-viewer";
-type PreviewResult = Preview | "original" | null;
+type PreviewResult = Preview | "original" | "animation" | null;
 
 interface PreviewSource {
   url: string | null;
+  animation?: string;
   failed: boolean;
 }
 
@@ -26,7 +29,9 @@ interface Job {
 }
 
 const queue: Job[] = [];
-const cache = new Map<string, Preview | "original">();
+const cache = new Map<string, NonNullable<PreviewResult>>();
+const visibleAnimations = new Set<(playing: boolean) => void>();
+const maxLiveLargePreviews = 4;
 let active = 0;
 
 function acquireFrame(item: Asset, signal: AbortSignal): Promise<Preview | null> {
@@ -94,15 +99,15 @@ function previewMode(asset: Asset, displayAnimatedImages: boolean, viewer: boole
 
 async function acquirePreview(asset: Asset, mode: PreviewMode, signal: AbortSignal): Promise<PreviewResult> {
   if (mode === "thumbnail") return acquireFrame(asset, signal);
-  const freeze = mode !== "animation";
-  const inspected = await inspectImageMotion(asset, freeze, signal, mode === "frozen-viewer" ? undefined : 512);
+  const inspected = await inspectImageMotion(asset, signal, mode === "frozen-viewer" ? undefined : 512);
   if (signal.aborted) return null;
   if (inspected.kind === "static") {
     if (mode === "frozen-viewer" || !needsThumbnail(asset)) return "original";
     return (await acquireFrame(asset, signal)) ?? "original";
   }
-  if (!freeze) return "original";
-  return inspected.frame && inspected.facts ? { image: inspected.frame, facts: inspected.facts } : null;
+  const animated = mode === "animation";
+  if (inspected.frame && inspected.facts) return { image: inspected.frame, facts: inspected.facts, animated };
+  return animated ? "animation" : null;
 }
 
 function pump() {
@@ -139,6 +144,40 @@ function requestPreview(asset: Asset, mode: PreviewMode, key: string, signal: Ab
 
 const pendingSource: PreviewSource = { url: null, failed: false };
 
+function updateVisibleAnimations() {
+  let remaining = maxLiveLargePreviews;
+  for (const setPlaying of visibleAnimations) setPlaying(remaining-- > 0);
+}
+
+export function useAnimatedThumbnail(source: PreviewSource, container: RefObject<HTMLDivElement | null>) {
+  const animation = source.animation;
+  const [activeUrl, setActiveUrl] = useState<string | null>(null);
+  if (activeUrl && activeUrl !== animation) setActiveUrl(null);
+  useEffect(() => {
+    const element = container.current;
+    if (!animation || !element || typeof IntersectionObserver === "undefined") return;
+    let connected = true;
+    const setPlaying = (playing: boolean) => setActiveUrl(playing ? animation : null);
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!connected) return;
+      if (entry.isIntersecting && entry.intersectionRatio > 0) {
+        visibleAnimations.add(setPlaying);
+      } else {
+        visibleAnimations.delete(setPlaying);
+        setPlaying(false);
+      }
+      updateVisibleAnimations();
+    }, { threshold: [0, 0.01] });
+    observer.observe(element);
+    return () => {
+      connected = false;
+      observer.disconnect();
+      if (visibleAnimations.delete(setPlaying)) updateVisibleAnimations();
+    };
+  }, [animation, container]);
+  return activeUrl && activeUrl === animation ? activeUrl : source.url;
+}
+
 export function usePreview(
   asset: Asset, onFacts: (asset: Asset, facts: MediaFacts) => void, displayAnimatedImages: boolean, viewer = false,
 ): PreviewSource {
@@ -152,13 +191,15 @@ export function usePreview(
     let objectUrl: string | undefined;
     void requestPreview(asset, mode, key, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result && result !== "original") {
-        objectUrl = URL.createObjectURL(result.image);
-        onFacts(asset, result.facts);
+      const frame = typeof result === "object" ? result : null;
+      if (frame) {
+        objectUrl = URL.createObjectURL(frame.image);
+        onFacts(asset, frame.facts);
       }
-      const fallback = result === "original" || (mode === "thumbnail" && asset.kind === 0) || mode === "animation";
+      const animation = (result === "animation" || frame?.animated) ? mediaUrl(asset) : undefined;
+      const fallback = result === "original" || (mode === "thumbnail" && asset.kind === 0);
       const url = objectUrl ?? (fallback ? mediaUrl(asset) : null);
-      setPreview({ key, source: { url, failed: !url } });
+      setPreview({ key, source: { url, animation, failed: !url && !animation } });
     });
     return () => {
       controller.abort();

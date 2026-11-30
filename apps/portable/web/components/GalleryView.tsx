@@ -3,7 +3,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetKey } from "@/lib/api";
-import { usePreview } from "@/lib/thumbnail";
+import { useAnimatedThumbnail, usePreview } from "@/lib/thumbnail";
 import { buildLayout, LABEL_H } from "@/lib/layout";
 import { fmtDate, fmtDur, fmtSize } from "@/lib/format";
 import type { Asset, Config, MediaFacts } from "@/lib/types";
@@ -103,7 +103,9 @@ interface ItemProps {
 function Preview({ a, fit, onFacts, displayAnimatedImages }: {
   a: Asset; fit: "cover" | "contain"; onFacts: ItemProps["onFacts"]; displayAnimatedImages: boolean;
 }) {
-  const { url } = usePreview(a, onFacts, displayAnimatedImages);
+  const container = useRef<HTMLDivElement>(null);
+  const source = usePreview(a, onFacts, displayAnimatedImages);
+  const url = useAnimatedThumbnail(source, container);
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
@@ -114,7 +116,7 @@ function Preview({ a, fit, onFacts, displayAnimatedImages }: {
     setLoaded(!!im && im.complete && im.naturalWidth > 0);
   }, [url]);
   return (
-    <div className={"preview" + (loaded ? " is-loaded" : "")}>
+    <div ref={container} className={"preview" + (loaded ? " is-loaded" : "")}>
       {url && !broken ? (
         <img
           ref={ref}
