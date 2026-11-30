@@ -123,7 +123,7 @@ async function verifyAdvancedJson(details, raw) {
     };
   });
   assert.equal(presentation.whitespace, "pre", "Long JSON lines keep their original line breaks");
-  assert.match(presentation.font, /monospace/i, "Advanced JSON uses a monospace font");
+  assert.match(presentation.font, /^["']?Geist Mono["']?(?:,|$)/, "Advanced JSON uses the bundled Geist Mono family");
   assert.ok(presentation.size < presentation.sidebarSize, "Advanced JSON is smaller than surrounding metadata");
   assert.ok(presentation.sidebarFits && presentation.hasHorizontalScroll, "Long lines overflow only the JSON block");
   assert.deepEqual(Object.keys(presentation.colors).sort(), ["boolean", "key", "null", "number", "punctuation", "string"]);
