@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Asset, Config, Snapshot } from "./types";
 
-async function call<T>(url: string, method = "GET", payload?: unknown): Promise<T> {
+export interface SidecarDetails {
+  originalFilename: string;
+  exifTool?: string;
+}
+
+async function call<T>(url: string, method = "GET", payload?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
       method,
+      signal,
       ...(payload === undefined ? {} : {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -30,6 +36,9 @@ export const api = {
   status: () => call<Snapshot>("/api/status"),
   config: (generation: string, patch: Partial<Config>) => call<Config>(gallery(generation) + "/config", "PUT", patch),
   refresh: (generation: string) => call<void>(gallery(generation) + "/refresh", "POST"),
+  metadata: ({ generation, id, revision }: Pick<Asset, "generation" | "id" | "revision">, signal: AbortSignal) => call<SidecarDetails | undefined>(
+    gallery(generation) + "/metadata/" + id + "/" + revision, "GET", undefined, signal,
+  ),
   favorite: (asset: Asset) => call<void>(gallery(asset.generation) + "/favorite", "POST", {
     id: asset.id, revision: asset.revision, value: !asset.fav,
   }),

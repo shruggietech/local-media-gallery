@@ -117,6 +117,9 @@ h2 { font-family: var(--bb-typography-display-family); }
 .viewer-info dt { color: var(--lo-fg-muted); }
 .viewer-info dd { margin: 0; }
 .viewer-info dt, .viewer-info dd { overflow-wrap: anywhere; }
+.viewer-advanced { margin-block-start: 10px; }
+.viewer-advanced > summary { min-block-size: var(--bb-interaction-target-minimum); align-content: center; cursor: pointer; }
+.viewer-advanced > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
   .viewer-body--with-details {
     grid-template: minmax(min(10rem, 50dvh), 1fr) auto / minmax(0, 1fr);

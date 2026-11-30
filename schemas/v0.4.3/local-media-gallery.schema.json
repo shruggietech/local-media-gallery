@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:local-media-gallery:0.4.3",
+  "title": "Local Media Gallery portable build manifest",
+  "x-release-version": "0.4.3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "revision",
+    "target",
+    "executable",
+    "sha256"
+  ],
+  "properties": {
+    "version": {
+      "const": "0.4.3"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}(-dirty)?$"
+    },
+    "target": {
+      "enum": [
+        "windows-x64",
+        "linux-x64"
+      ]
+    },
+    "executable": {
+      "enum": [
+        "LocalMediaGallery.exe",
+        "LocalMediaGallery"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "target": {
+            "const": "windows-x64"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "then": {
+        "properties": {
+          "executable": {
+            "const": "LocalMediaGallery.exe"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "executable": {
+            "const": "LocalMediaGallery"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "preferences": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "gridSize",
+        "tileColumns",
+        "listSize",
+        "sortKey",
+        "sortDir",
+        "kind",
+        "theme",
+        "showNames",
+        "fit",
+        "stretchToFill",
+        "repeatShortVideos",
+        "displayAnimatedImages"
+      ],
+      "properties": {
+        "view": {
+          "enum": [
+            "grid",
+            "tiled",
+            "list"
+          ]
+        },
+        "gridSize": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 400
+        },
+        "tileColumns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "listSize": {
+          "type": "integer",
+          "minimum": 40,
+          "maximum": 120
+        },
+        "sortKey": {
+          "enum": [
+            "name",
+            "date",
+            "size",
+            "type",
+            "path"
+          ]
+        },
+        "sortDir": {
+          "enum": [
+            "asc",
+            "desc"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "all",
+            "image",
+            "video",
+            "favorites"
+          ]
+        },
+        "theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "showNames": {
+          "type": "boolean"
+        },
+        "fit": {
+          "enum": [
+            "cover",
+            "contain"
+          ]
+        },
+        "stretchToFill": {
+          "type": "boolean"
+        },
+        "repeatShortVideos": {
+          "type": "boolean"
+        },
+        "displayAnimatedImages": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "galleryState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generation",
+        "root",
+        "config",
+        "scan"
+      ],
+      "properties": {
+        "generation": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/preferences"
+        },
+        "scan": {
+          "$ref": "#/$defs/scan"
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          }
+        }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "found"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "size",
+        "mtime",
+        "revision",
+        "fav"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "integer"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mtime": {
+          "type": "integer"
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fav": {
+          "type": "boolean"
+        }
+      }
+    },
+    "platformMatrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "targets"
+      ],
+      "properties": {
+        "version": {
+          "const": "0.4.3"
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "target",
+              "platform",
+              "architecture",
+              "archive",
+              "executable",
+              "supportedHost",
+              "browser"
+            ],
+            "properties": {
+              "target": {
+                "enum": [
+                  "windows-x64",
+                  "linux-x64"
+                ]
+              },
+              "platform": {
+                "enum": [
+                  "windows",
+                  "linux"
+                ]
+              },
+              "architecture": {
+                "const": "x86_64"
+              },
+              "archive": {
+                "enum": [
+                  "zip",
+                  "tar.gz"
+                ]
+              },
+              "executable": {
+                "enum": [
+                  "LocalMediaGallery.exe",
+                  "LocalMediaGallery"
+                ]
+              },
+              "browser": {
+                "type": "string",
+                "minLength": 1
+              },
+              "supportedHost": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

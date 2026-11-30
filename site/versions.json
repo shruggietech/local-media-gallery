@@ -966,6 +966,106 @@
           "title": "Portable platform matrix"
         }
       ]
+    },
+    {
+      "version": "v0.4.3",
+      "status": "released",
+      "source": "docs/v0.4.3",
+      "topics": [
+        "index",
+        "overview",
+        "architecture",
+        "installation-and-distribution",
+        "gallery-lifecycle",
+        "browsing-and-playback",
+        "metadata-and-sidecars",
+        "configuration-and-state",
+        "interfaces-and-contracts",
+        "thumbnails-and-performance",
+        "security-and-reliability",
+        "website-and-documentation",
+        "verification-and-compatibility",
+        "glossary",
+        "brand"
+      ],
+      "references": [
+        {
+          "source": "brand/kit/enforcement/consumer-contract.json",
+          "name": "enforcement/consumer-contract.json",
+          "captured": "site/snapshots/v0.4.3/references/enforcement_consumer-contract.json.source",
+          "sha256": "5dc144a6e57d7dce2bd424ff54fcccd649d5d0d3a203461b6f4a00adde1f6775"
+        },
+        {
+          "source": "brand/kit/enforcement/IMPLEMENTATION.md",
+          "name": "enforcement/IMPLEMENTATION.md",
+          "captured": "site/snapshots/v0.4.3/references/enforcement_IMPLEMENTATION.md.source",
+          "sha256": "20e3217254e4a7e2a64a7ede7b0ff50d1ba44b95b3af116a6fc61726e937d809"
+        },
+        {
+          "source": "brand/kit/web/adapter.json",
+          "name": "web/adapter.json",
+          "captured": "site/snapshots/v0.4.3/references/web_adapter.json.source",
+          "sha256": "ed791d31774e84aa1ca8292ff9afaf5c44dfaa156d978cf5dbf664209fcad778"
+        },
+        {
+          "source": "brand/kit/enforcement/component-recipes.json",
+          "name": "enforcement/component-recipes.json",
+          "captured": "site/snapshots/v0.4.3/references/enforcement_component-recipes.json.source",
+          "sha256": "c56f8eeac54670f4ca53d1bd06c8a02acfd59f94f8f0aed92bdfdc4947ccd241"
+        },
+        {
+          "source": "brand/kit/tokens/interface.css",
+          "name": "tokens/interface.css",
+          "captured": "site/snapshots/v0.4.3/references/tokens_interface.css.source",
+          "sha256": "617bfd731ad5422c8694ea5d3d5619fe8e950e021cda9c864d7972326fb471a4"
+        },
+        {
+          "source": "brand/kit/LICENSE",
+          "name": "LICENSE",
+          "captured": "site/snapshots/v0.4.3/references/LICENSE.source",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "source": "brand/kit/LICENSE-BRAND.md",
+          "name": "LICENSE-BRAND.md",
+          "captured": "site/snapshots/v0.4.3/references/LICENSE-BRAND.md.source",
+          "sha256": "bd1107a804108bbe02955ca64000945322a6fc2456b45b795dac11a253c0023a"
+        },
+        {
+          "source": "brand/kit/NOTICE",
+          "name": "NOTICE",
+          "captured": "site/snapshots/v0.4.3/references/NOTICE.source",
+          "sha256": "d919688fd2c931500447418b628dfd0acf4d82c88d7eb392692bb629f7d0193f"
+        },
+        {
+          "source": "brand/lock.json",
+          "name": "brand-lock.json",
+          "captured": "site/snapshots/v0.4.3/references/brand-lock.json.source",
+          "sha256": "16b6e25f1969746e9068b21c3e8a54e2c0d1a6643cd67029ff2b51f752efed4a"
+        },
+        {
+          "source": "NOTICE",
+          "name": "product-NOTICE",
+          "captured": "site/snapshots/v0.4.3/references/product-NOTICE.source",
+          "sha256": "b8313cfb4f4855a13e561bb5fb592f3bb32a284ce65bcfe023dc284e44245d16"
+        }
+      ],
+      "schema": "schemas/v0.4.3/local-media-gallery.schema.json",
+      "additionalSchemas": [
+        {
+          "source": "schemas/v0.4.3/release-record.schema.json",
+          "topic": "release-record-schema",
+          "title": "Canonical release and publication schema"
+        }
+      ],
+      "contracts": [
+        {
+          "source": "schemas/v0.4.3/platform-matrix.json",
+          "definition": "platformMatrix",
+          "topic": "platform-matrix",
+          "title": "Portable platform matrix"
+        }
+      ]
     }
   ]
 }

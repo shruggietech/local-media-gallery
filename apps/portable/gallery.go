@@ -469,19 +469,30 @@ func (g *gallery) media(id, ver string) (*os.File, asset, fs.FileInfo, error) {
 	if !ok || ver != a.Revision {
 		return nil, a, nil, fs.ErrNotExist
 	}
-	path := filepath.FromSlash(a.Path)
-	info, err := g.root.Lstat(path)
-	if err != nil || linked(info) || !info.Mode().IsRegular() {
-		return nil, a, nil, fs.ErrNotExist
-	}
-	file, err := g.root.Open(path)
+	file, info, err := g.openRegular(filepath.FromSlash(a.Path))
 	if err != nil {
 		return nil, a, nil, err
 	}
-	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || revision(opened) != a.Revision {
+	if revision(info) != a.Revision {
 		file.Close()
 		return nil, a, nil, fs.ErrNotExist
 	}
-	return file, a, opened, nil
+	return file, a, info, nil
+}
+
+func (g *gallery) openRegular(path string) (*os.File, fs.FileInfo, error) {
+	info, err := g.root.Lstat(path)
+	if err != nil || linked(info) || !info.Mode().IsRegular() {
+		return nil, nil, fs.ErrNotExist
+	}
+	file, err := g.root.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		file.Close()
+		return nil, nil, fs.ErrNotExist
+	}
+	return file, opened, nil
 }
