@@ -49,19 +49,22 @@ async function sampleGallery(address, directory, fixture, hash) {
   assert.equal(launch.headers.get("location"), "/");
   const headers = { cookie: launch.headers.get("set-cookie")?.split(";")[0] || "" };
   const page = await fetch(origin, { headers, signal });
-  const gallery = await fetch(origin + "/api/state", { headers, signal });
   assert.equal(page.status, 200);
-  assert.equal(gallery.status, 200);
-  const html = await page.text();
-  const state = await gallery.json();
-  const asset = state.assets?.find(item => item.path === fixture);
-  const besideBundle = state.root === directory;
-  if (!asset) return { viewerHtml: html.includes("Local Media Gallery"), besideBundle, fixtureServed: false };
-  const media = await fetch(origin + "/media/" + [state.generation, asset.id, asset.revision].join("/"), { headers, signal });
-  return {
-    viewerHtml: html.includes("Local Media Gallery"), besideBundle,
-    fixtureServed: media.status === 200 && digest(Buffer.from(await media.arrayBuffer())) === hash,
-  };
+  const viewerHtml = (await page.text()).includes("Local Media Gallery");
+  while (true) {
+    const gallery = await fetch(origin + "/api/state", { headers, signal });
+    assert.equal(gallery.status, 200);
+    const state = await gallery.json();
+    const asset = state.assets?.find(item => item.path === fixture);
+    const besideBundle = state.root === directory;
+    if (asset) {
+      const media = await fetch(origin + "/media/" + [state.generation, asset.id, asset.revision].join("/"), { headers, signal });
+      return { viewerHtml, besideBundle, fixtureServed: media.status === 200 &&
+        digest(Buffer.from(await media.arrayBuffer())) === hash };
+    }
+    if (!besideBundle || state.scan.phase !== "discover") return { viewerHtml, besideBundle, fixtureServed: false };
+    await delay(150, undefined, { signal });
+  }
 }
 
 async function inspectLaunch(directory, verified, windowTool) {
@@ -81,7 +84,7 @@ async function inspectLaunch(directory, verified, windowTool) {
   const until = Date.now() + (finder.code === 0 ? 15000 : 2500);
   do {
     const running = processes().filter(process => !existing.has(process.pid));
-    host = running.find(process => process.command === verified.executable);
+    host = running.find(process => process.command === verified.executable || process.command.startsWith(verified.executable + " "));
     if (!host) {
       const translocated = running.find(process => process.command.includes("/AppTranslocation/") &&
         process.command.endsWith("/" + binaryName));
@@ -122,7 +125,8 @@ async function capture(file, window) {
 }
 
 function disposition(observation) {
-  const { finder, host, browser, windows, gallery, gatekeeperLog } = observation;
+  const { finder, host, browser, windows, gallery, gatekeeperLog, gatekeeperAlert } = observation;
+  if (gatekeeperAlert) return "gatekeeper-block-observed";
   if (browser && windows?.length && gallery?.viewerHtml && gallery?.besideBundle && gallery?.fixtureServed) {
     return "gallery-window-observed";
   }
@@ -156,7 +160,13 @@ async function observeCopy(archive, directory, tag, windowTool, evidence) {
   const cdHash = signature.stderr.match(/^CDHash=([a-f0-9]+)$/m)?.[1];
   const observation = await inspectLaunch(folder, verified, windowTool);
   try {
-    const screenshot = await capture(path.join(evidence, tag + ".png"), observation.windows?.[0]);
+    const screenshotPath = path.join(evidence, tag + ".png");
+    const screenshot = await capture(screenshotPath, observation.windows?.[0]);
+    if (modeled && screenshot.file && windowTool && !observation.windows?.length) {
+      const text = probe(windowTool, [screenshotPath]).stdout.replace(/\s+/g, " ");
+      const match = text.match(/Local\s*Media\s*Gallery.{0,20}(?:is damaged and can.t be opened|can.{0,2}t be opened because Apple cannot check)/i);
+      if (match) observation.gatekeeperAlert = redact(match[0]);
+    }
     const gatekeeperLog = modeled ? probe("/usr/bin/log", ["show", "--last", "40s", "--style", "compact", "--info", "--predicate",
       '(process == "syspolicyd" OR process == "CoreServicesUIAgent") AND (eventMessage CONTAINS[c] "' +
         bundleName + '"' + (cdHash ? ' OR eventMessage CONTAINS[c] "' + cdHash + '"' : "") + ")",
@@ -174,16 +184,22 @@ async function observeCopy(archive, directory, tag, windowTool, evidence) {
         pid: observation.browser.pid, executable: observation.browser.command.split(" --app=")[0],
         appMode: true, privateProfile: true,
       },
-      windows: observation.windows, gallery: observation.gallery,
+      windows: observation.windows, gallery: observation.gallery, gatekeeperAlert: observation.gatekeeperAlert,
       ...(gatekeeperLog && { gatekeeperLog: { ...gatekeeperLog, stdout: observation.gatekeeperLog } }),
     };
   } finally {
-    for (const processFound of [observation.browser, observation.host]) {
-      if (!processFound) continue;
+    const owned = [observation.browser, observation.host].filter(Boolean);
+    for (const processFound of owned) {
       try {
         process.kill(processFound.pid, "SIGTERM");
       } catch (error) {
         if (error.code !== "ESRCH") throw error;
+      }
+    }
+    if (!modeled && owned.length) {
+      const until = Date.now() + 3000;
+      while (Date.now() < until && processes().some(process => owned.some(previous => previous.pid === process.pid))) {
+        await delay(250);
       }
     }
   }
@@ -203,10 +219,11 @@ const finderProcess = probe("/usr/bin/pgrep", ["-x", "Finder"]);
 const receipt = {
   method: "Finder AppleScript open on the exact extracted app bundle",
   quarantineModel: "com.apple.quarantine applied to a fresh extracted copy by the test",
+  order: "untouched first so a trust alert cannot obscure the ordinary launch",
   os: probe("/usr/bin/sw_vers", []), gatekeeperBefore, consoleUser, finderProcess, windowObserver: compile, copies: {},
 };
 const filename = path.join(evidence, "finder.json");
-for (const tag of ["modeled-quarantine", "untouched"]) {
+for (const tag of ["untouched", "modeled-quarantine"]) {
   const directory = path.join(work, tag + " extracted candidate");
   await mkdir(directory);
   try {
@@ -219,4 +236,7 @@ for (const tag of ["modeled-quarantine", "untouched"]) {
 }
 receipt.gatekeeperAfter = probe("/usr/sbin/spctl", ["--status"]);
 await writeFile(filename, JSON.stringify(receipt, null, 2) + "\n");
-if (Object.values(receipt.copies).some(copy => copy.kind === "verification-error")) process.exitCode = 1;
+if (receipt.copies.untouched.kind !== "gallery-window-observed" ||
+    !["gallery-window-observed", "gatekeeper-block-observed"].includes(receipt.copies["modeled-quarantine"].kind)) {
+  process.exitCode = 1;
+}

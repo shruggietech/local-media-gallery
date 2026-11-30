@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import CoreGraphics
 import Foundation
+import Vision
+
+if CommandLine.arguments.count == 2 {
+    let screenshot = URL(fileURLWithPath: CommandLine.arguments[1])
+    let recognition = VNRecognizeTextRequest()
+    try VNImageRequestHandler(url: screenshot, options: [:]).perform([recognition])
+    for line in recognition.results ?? [] {
+        if let text = line.topCandidates(1).first?.string {
+            print(text)
+        }
+    }
+    exit(0)
+}
 
 // Owner, position and size are available independently of the window title.
 guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
