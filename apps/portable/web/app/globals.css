@@ -39,7 +39,7 @@ h2 { font-family: var(--bb-typography-display-family); }
 .bb-app-frame__overlay { z-index: 30; }
 .bb-app-frame__overlay > [data-state]:not(.bb-dialog) { position: fixed; inset: 0; background: var(--lo-dialog-scrim); }
 .bb-dialog:has(.settings-body) {
-  position: fixed; inset-block: 0; inset-inline-end: 0; inline-size: min(100%, 24rem);
+  position: fixed; inset-block: 0; inset-inline-start: 0; inline-size: min(100%, 24rem);
   display: grid; align-content: start; gap: var(--bb-spacing-control-block); padding: var(--bb-spacing-control-inline); overflow: auto; scroll-padding: var(--lo-space-tight);
 }
 .bb-dialog:has(.settings-body) > :is(h2, p) { margin: 0; }
@@ -119,7 +119,22 @@ h2 { font-family: var(--bb-typography-display-family); }
 .viewer-info dt, .viewer-info dd { overflow-wrap: anywhere; }
 .viewer-advanced { margin-block-start: 10px; }
 .viewer-advanced > summary { min-block-size: var(--bb-interaction-target-minimum); align-content: center; cursor: pointer; }
-.viewer-advanced > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer-advanced > pre {
+  margin: 0;
+  max-inline-size: 100%;
+  max-block-size: 35dvh;
+  overflow: auto;
+  font: 0.75rem/1.5 var(--lo-font-mono);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.viewer-advanced > pre:focus-visible { outline: var(--bb-focus-width) solid var(--bb-focus-ring); }
+.viewer-advanced [data-json-token="key"] { color: var(--bb-cue-information); }
+.viewer-advanced [data-json-token="string"] { color: var(--bb-cue-success); }
+.viewer-advanced [data-json-token="number"] { color: var(--bb-cue-warning); }
+.viewer-advanced [data-json-token="boolean"] { color: color-mix(in srgb, var(--bb-cue-information), var(--bb-cue-error)); }
+.viewer-advanced [data-json-token="null"] { color: var(--lo-fg); }
+.viewer-advanced [data-json-token="punctuation"] { color: var(--lo-fg-muted); }
 @media (max-width: 48rem) {
   .viewer-body--with-details {
     grid-template: minmax(min(10rem, 50dvh), 1fr) auto / minmax(0, 1fr);
@@ -172,6 +187,7 @@ h2 { font-family: var(--bb-typography-display-family); }
 .gallery-location { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count { flex: none; font-variant-numeric: tabular-nums; }
 @media (max-width: 47.5rem) {
+  .bb-dialog:has(.settings-body) { inline-size: 100%; }
   .toolbar-command { inline-size: 100%; justify-content: space-between; gap: 4px 8px; }
   .toolbar-row { gap: 4px 12px; }
 }

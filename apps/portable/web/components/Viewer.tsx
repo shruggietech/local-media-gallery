@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { IconButton } from "@brand/web/react/server";
 import { api, assetKey, mediaUrl } from "@/lib/api";
 import type { SidecarDetails } from "@/lib/api";
@@ -33,6 +33,56 @@ function canSeekWithin(video: HTMLVideoElement) {
   return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
 }
 
+const maxHighlightedJsonLength = 256 * 1024;
+const maxHighlightedJsonTokens = 4000;
+
+function highlightExifToolJson(source: string): ReactNode {
+  // Large or dense records keep their entire text without creating an oversized DOM.
+  if (source.length > maxHighlightedJsonLength) return source;
+
+  const tokenPattern = /"[^"\\]*(?:\\.[^"\\]*)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\],:]/g;
+  const colonAfterString = /\s*:/y;
+  const content: ReactNode[] = [];
+  let lastEnd = 0;
+  let tokenCount = 0;
+  for (let match = tokenPattern.exec(source); match; match = tokenPattern.exec(source)) {
+    if (++tokenCount > maxHighlightedJsonTokens) return source;
+    const [token] = match;
+    const start = match.index;
+    const end = start + token.length;
+    if (lastEnd < start) content.push(source.slice(lastEnd, start));
+
+    let kind = "punctuation";
+    if (token.startsWith('"')) {
+      colonAfterString.lastIndex = end;
+      kind = colonAfterString.test(source) ? "key" : "string";
+    } else if (token === "true" || token === "false") {
+      kind = "boolean";
+    } else if (token === "null") {
+      kind = "null";
+    } else if (token[0] === "-" || (token[0] >= "0" && token[0] <= "9")) {
+      kind = "number";
+    }
+    content.push(<span key={start} data-json-token={kind}>{token}</span>);
+    lastEnd = end;
+  }
+  if (lastEnd < source.length) content.push(source.slice(lastEnd));
+  return content;
+}
+
+function ExifToolDetails({ source }: { source: string }) {
+  const [viewed, setViewed] = useState(false);
+  const content = useMemo(() => viewed ? highlightExifToolJson(source) : source, [source, viewed]);
+  return <details className="viewer-advanced" onToggle={event => {
+    if (event.currentTarget.open) setViewed(true);
+  }}>
+    <summary>Advanced</summary>
+    <pre role="region" aria-label="ExifTool JSON" tabIndex={0} onKeyDown={event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") event.stopPropagation();
+    }}>{content}</pre>
+  </details>;
+}
+
 function MediaDetails({ asset }: { asset: Asset }) {
   const [sidecar, setSidecar] = useState<SidecarDetails>();
   const { generation, id, revision } = asset;
@@ -54,10 +104,7 @@ function MediaDetails({ asset }: { asset: Asset }) {
       <dt>Size</dt><dd>{fmtSize(asset.size)}</dd>
       <dt>Modified</dt><dd>{fmtDateTime(asset.mtime)}</dd>
     </dl>
-    {sidecar?.exifTool && <details className="viewer-advanced">
-      <summary>Advanced</summary>
-      <pre>{sidecar.exifTool}</pre>
-    </details>}
+    {sidecar?.exifTool && <ExifToolDetails source={sidecar.exifTool} />}
   </>;
 }
 
