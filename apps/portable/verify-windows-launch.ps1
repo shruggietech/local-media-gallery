@@ -183,7 +183,7 @@ function Open-Gallery {
     $point = Wait-For 'the clickable Explorer file entry' {
         $item = Find-Control $window $fileName ([Windows.Automation.ControlType]::ListItem)
         if (!$item) { $item = Find-Control $window $processName ([Windows.Automation.ControlType]::ListItem) }
-        $clickable = [Windows.Point]::new()
+        $clickable = [Windows.Point]::new(0, 0)
         if ($item -and $item.TryGetClickablePoint([ref]$clickable)) { return $clickable }
     }
     [PortableDesktop]::Click($window, [int]$point.X, [int]$point.Y, 2)
