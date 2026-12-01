@@ -1,0 +1,44 @@
+name: Windows portable offline
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-portable-offline.yml'
+      - 'apps/portable/verify-windows-launch.ps1'
+      - 'apps/portable/verify-windows-offline.mjs'
+      - 'apps/portable/windows-offline.mjs'
+      - 'scripts/windows-offline-firewall.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      GALLERY_ISOLATED_DESKTOP: '1'
+      LMG_OFFLINE_EVIDENCE: .local/windows-portable-offline
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.11.0
+          cache: npm
+      - run: npm ci
+      - name: Verify the released Windows portable viewer offline
+        run: node apps/portable/verify-windows-offline.mjs
+      - name: Restore Windows networking after interruption
+        if: always()
+        run: node apps/portable/windows-offline.mjs --restore $env:LMG_OFFLINE_EVIDENCE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-portable-offline-${{ github.sha }}-${{ github.run_attempt }}
+          path: .local/windows-portable-offline/
+          include-hidden-files: true
+          if-no-files-found: warn

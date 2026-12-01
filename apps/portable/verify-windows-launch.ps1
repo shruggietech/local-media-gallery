@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [Parameter(Mandatory)][string]$SecondFolder,
-    [Parameter(Mandatory)][string]$EvidenceDirectory
+    [string]$SecondFolder,
+    [Parameter(Mandatory)][string]$EvidenceDirectory,
+    [ValidateRange(1, 2)][int]$ImageLaunches
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,9 +13,16 @@ $sandbox = $account -ieq "$env:COMPUTERNAME\WDAGUtilityAccount"
 if ($env:GALLERY_ISOLATED_DESKTOP -ne '1' -or !($sandbox -or $hosted)) {
     throw 'Explorer input requires an explicitly isolated Windows Sandbox or hosted runner.'
 }
+$imageOnly = $PSBoundParameters.ContainsKey('ImageLaunches')
+if ($imageOnly -and (!$hosted -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted')) {
+    throw 'Fresh-profile image verification requires a GitHub-hosted Windows runner.'
+}
 
 $Executable = (Get-Item -LiteralPath $Executable).FullName
-$SecondFolder = (Get-Item -LiteralPath $SecondFolder).FullName
+if (!$imageOnly) {
+    if (!$SecondFolder) { throw 'SecondFolder is required for the extended desktop check.' }
+    $SecondFolder = (Get-Item -LiteralPath $SecondFolder).FullName
+}
 $EvidenceDirectory = (New-Item -ItemType Directory -Path $EvidenceDirectory -Force).FullName
 $folder = Split-Path -LiteralPath $Executable
 $fileName = [IO.Path]::GetFileName($Executable)
@@ -22,6 +30,7 @@ $processName = [IO.Path]::GetFileNameWithoutExtension($fileName)
 $steps = [Collections.Generic.List[object]]::new()
 $gallery = $null
 
+function Initialize-Desktop {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
 Add-Type @'
 using System;
@@ -56,6 +65,7 @@ public static class PortableDesktop {
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     public static int[] ClientBounds(IntPtr window) {
         Rect client;
@@ -63,6 +73,12 @@ public static class PortableDesktop {
         if (!GetClientRect(window, out client) || !ClientToScreen(window, ref origin))
             throw new InvalidOperationException("Could not locate the foreground browser client area.");
         return new int[] { origin.x, origin.y, client.right, client.bottom };
+    }
+
+    public static int[] WindowBounds(IntPtr window) {
+        Rect rect;
+        if (!GetWindowRect(window, out rect)) throw new InvalidOperationException("Could not locate the foreground browser window.");
+        return new int[] { rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top };
     }
 
     public static IntPtr[] VisibleWindows(uint process) {
@@ -107,6 +123,7 @@ public static class PortableDesktop {
 }
 '@
 $null = [PortableDesktop]::SetProcessDpiAwarenessContext([IntPtr](-4))
+}
 
 function Wait-For([string]$Description, [scriptblock]$Probe, [int]$Seconds = 15) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
@@ -166,12 +183,17 @@ function Open-Gallery {
     $point = Wait-For 'the clickable Explorer file entry' {
         $item = Find-Control $window $fileName ([Windows.Automation.ControlType]::ListItem)
         if (!$item) { $item = Find-Control $window $processName ([Windows.Automation.ControlType]::ListItem) }
-        if ($item) { return $item.GetClickablePoint() }
+        $clickable = [Windows.Point]::new(0, 0)
+        if ($item -and $item.TryGetClickablePoint([ref]$clickable)) { return $clickable }
     }
     [PortableDesktop]::Click($window, [int]$point.X, [int]$point.Y, 2)
     $process = Wait-For 'the exact executable process' { Find-GalleryProcess }
     if (@($process).Count -ne 1) { throw 'The Explorer double-click must start one executable instance.' }
     $null = $process.Handle
+    if ($imageOnly) {
+        # Avoid targeting a stale Explorer window when opening the same folder again.
+        try { $explorer.Quit() } catch { Write-Warning 'Explorer closed before the verification could close its folder.' }
+    }
     return $process
 }
 
@@ -179,32 +201,43 @@ function Safe-Title($Window) {
     return [PortableDesktop]::Title($Window) -creplace '(?i)(/start/)[A-Z2-7]+', '$1[redacted]'
 }
 
-function Find-BrowserWindow($Observation) {
+function Find-BrowserWindow($Observation, [int]$GalleryId = 0) {
     $candidates = [Collections.Generic.List[object]]::new()
     $browser = Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='brave.exe' OR Name='chromium.exe'"
     foreach ($process in $browser) {
-        $appMode = $process.CommandLine -cmatch '(?:^|\s)"?--app=http://127\.0\.0\.1:\d+/start/[A-Z2-7]+(?:\s|"|$)'
+        $appArgument = [regex]::Match([string]$process.CommandLine, '(?:^|\s)"?--app=http://127\.0\.0\.1:(?<port>\d+)/start/[A-Z2-7]+(?:\s|"|$)')
+        $appMode = $appArgument.Success
         $privateProfile = $process.CommandLine -cmatch '(?:^|\s)"?--user-data-dir='
         $childProcess = $process.CommandLine -cmatch '(?:^|\s)"?--type='
         if ($childProcess) { continue }
+        $port = if ($appMode) { [int]$appArgument.Groups['port'].Value } else { 0 }
+        $ownedListener = $null
+        if ($GalleryId -and $appMode -and $privateProfile) {
+            $ownedListener = Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $port -ErrorAction SilentlyContinue |
+                Where-Object OwningProcess -eq $GalleryId
+        }
         $windows = [PortableDesktop]::VisibleWindows($process.ProcessId)
         $candidate = [ordered]@{ pid = $process.ProcessId; parentPid = $process.ParentProcessId; executable = $process.Name;
             appMode = $appMode; dedicatedProfile = $privateProfile; windows = @(foreach ($window in $windows) { Safe-Title $window }) }
+        if ($GalleryId) {
+            $candidate.loopbackPort = $port
+            $candidate.ownedListener = [bool]$ownedListener
+        }
         $candidates.Add($candidate)
-        if (!$appMode -or !$privateProfile) { continue }
+        if (!$appMode -or !$privateProfile -or ($GalleryId -and !$ownedListener)) { continue }
         foreach ($window in $windows) {
             $title = [PortableDesktop]::Title($window)
             $document = Find-Control $window 'Local Media Gallery' ([Windows.Automation.ControlType]::Document)
             if ($title -notlike '*Local Media Gallery*' -and !$document) { continue }
             $Observation.candidates = $candidates.ToArray()
-            return [pscustomobject]@{ Id = $process.ProcessId; Path = $process.ExecutablePath; Window = $window }
+            return [pscustomobject]@{ Id = $process.ProcessId; Path = $process.ExecutablePath; Window = $window; LoopbackPort = $port }
         }
     }
     $Observation.candidates = $candidates.ToArray()
 }
 
-function Get-ClientFrame($Window) {
-    $bounds = [PortableDesktop]::ClientBounds($Window)
+function Get-WindowFrame($Window, [switch]$IncludeChrome) {
+    $bounds = if ($IncludeChrome) { [PortableDesktop]::WindowBounds($Window) } else { [PortableDesktop]::ClientBounds($Window) }
     $client = [Drawing.Rectangle]::new($bounds[0], $bounds[1], $bounds[2], $bounds[3])
     $screen = [Drawing.Rectangle]::Intersect($client, [Windows.Forms.Screen]::FromHandle($Window).Bounds)
     if ($screen.Width -lt 100 -or $screen.Height -lt 100) { throw 'The attributed browser client is too small to capture.' }
@@ -224,7 +257,7 @@ function Save-StartupFailure($Observation, [int]$Launch) {
     if ($foreground -eq [IntPtr]::Zero) { return }
     $Observation.foregroundTitle = Safe-Title $foreground
     try {
-        $bitmap = Get-ClientFrame $foreground
+        $bitmap = Get-WindowFrame $foreground
         try {
             $file = "native-startup-timeout-$Launch.png"
             $bitmap.Save((Join-Path $EvidenceDirectory $file), [Drawing.Imaging.ImageFormat]::Png)
@@ -233,18 +266,72 @@ function Save-StartupFailure($Observation, [int]$Launch) {
     } catch { $Observation.captureError = $_.ToString() }
 }
 
-function Observe-AppWindow($Browser) {
+function Test-InDocument($Element) {
+    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+    for ($parent = $walker.GetParent($Element); $parent; $parent = $walker.GetParent($parent)) {
+        if ($parent.Current.ControlType -eq [Windows.Automation.ControlType]::Document) { return $true }
+    }
+    return $false
+}
+
+function Observe-AppWindow($Browser, [int]$Launch) {
     $window = $Browser.Window
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-    $byTab = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [Windows.Automation.ControlType]::Tab)
-    $tabs = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $byTab) | Where-Object { !$_.Current.IsOffscreen })
-    $address = Find-Control $window 'Address and search bar' ([Windows.Automation.ControlType]::Edit)
-    if (!$address) { $address = Find-Control $window 'Search or enter web address' ([Windows.Automation.ControlType]::Edit) }
-    if ($tabs.Count -or $address) { throw 'The gallery window displays a browser tab strip or address bar.' }
-    return [ordered]@{
+    $observation = [ordered]@{
+        launch = $Launch
         executable = [IO.Path]::GetFileName($Browser.Path); version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Browser.Path).ProductVersion
-        windowHandle = $window.ToInt64(); appMode = $true; visibleTabStrips = 0; visibleAddressBars = 0
+        windowHandle = $window.ToInt64(); appMode = $true; visibleTabStrips = 0; visibleTabItems = 0; visibleAddressBars = 0
+    }
+    $steps.Add($observation)
+    $document = Wait-For 'the gallery document in the attributed window' {
+        Find-Control $window 'Local Media Gallery' ([Windows.Automation.ControlType]::Document)
+    }
+    if ($imageOnly) {
+        if ($window -ne [PortableDesktop]::GetForegroundWindow()) { throw 'The gallery window lost foreground before capture.' }
+        $frame = Get-WindowFrame $window -IncludeChrome
+        try {
+            $file = "native-app-$Launch.png"
+            $path = Join-Path $EvidenceDirectory $file
+            $frame.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+            $observation.foregroundFrame = $file
+            $observation.foregroundFrameSha256 = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
+        } finally { $frame.Dispose() }
+    }
+
+    $documentBounds = $document.Current.BoundingRectangle
+    if ($documentBounds.IsEmpty -or $documentBounds.Width -le 0 -or $documentBounds.Height -le 0) {
+        throw 'The visible gallery document has no usable bounds.'
+    }
+    $observation.documentBounds = @($documentBounds.X, $documentBounds.Y, $documentBounds.Width, $documentBounds.Height)
+    $screen = [Windows.Forms.Screen]::FromHandle($window).Bounds
+    $clip = [Windows.Rect]::Intersect($root.Current.BoundingRectangle,
+        [Windows.Rect]::new($screen.X, $screen.Y, $screen.Width, $screen.Height))
+    $observation.chromeCandidates = @(
+        foreach ($type in @([Windows.Automation.ControlType]::Tab, [Windows.Automation.ControlType]::TabItem, [Windows.Automation.ControlType]::Edit)) {
+            $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $type)
+            foreach ($element in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
+                $name = $element.Current.Name
+                if ($type -eq [Windows.Automation.ControlType]::Edit -and
+                    $name -notin @('Address and search bar', 'Search or enter web address', 'Address bar')) { continue }
+                $bounds = [Windows.Rect]::Intersect($element.Current.BoundingRectangle, $clip)
+                $outside = !$bounds.IsEmpty -and $bounds.Width -gt 0 -and $bounds.Height -gt 0 -and !$documentBounds.IntersectsWith($bounds)
+                $visible = !$element.Current.IsOffscreen -and $outside -and !(Test-InDocument $element)
+                $safeName = $name -replace '(/start/)[A-Z2-7]+', '$1[redacted]' -replace '[\x00-\x1F\x7F]', ' '
+                if ($safeName.Length -gt 100) { $safeName = $safeName.Substring(0, 100) }
+                if ($visible) {
+                    if ($type -eq [Windows.Automation.ControlType]::Edit) { $observation.visibleAddressBars++ }
+                    if ($type -eq [Windows.Automation.ControlType]::Tab) { $observation.visibleTabStrips++ }
+                    if ($type -eq [Windows.Automation.ControlType]::TabItem) { $observation.visibleTabItems++ }
+                }
+                [ordered]@{
+                    name = $safeName; type = $type.ProgrammaticName; visibleNativeChrome = $visible
+                    bounds = if (!$bounds.IsEmpty) { @($bounds.X, $bounds.Y, $bounds.Width, $bounds.Height) } else { @() }
+                }
+            }
+        }
+    )
+    if ($observation.visibleTabStrips -or $observation.visibleTabItems -or $observation.visibleAddressBars) {
+        throw 'The gallery window displays a browser tab strip or address bar.'
     }
 }
 
@@ -252,6 +339,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
     Click-Button $Window 'red.png'
     $null = Wait-For 'the opened image viewer' { Find-Control $Window 'Close viewer' ([Windows.Automation.ControlType]::Button) }
     $frame = Join-Path $EvidenceDirectory "$Label.png"
+    $otherChannel = if ($Color -eq 'R') { 'B' } else { 'R' }
     $viewer = [ordered]@{ viewerOpened = $true; expectedColor = $Color; imageExposed = $false; mediaError = $false;
         maxConnectedSamples = 0; file = $null }
     $steps.Add($viewer)
@@ -259,7 +347,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
         if ($Window -ne [PortableDesktop]::GetForegroundWindow()) { return }
         $viewer.imageExposed = [bool](Find-Control $Window 'red.png' ([Windows.Automation.ControlType]::Image))
         $viewer.mediaError = [bool](Find-Control $Window 'Media unavailable. The file may have moved or its format may require a different browser.')
-        $bitmap = Get-ClientFrame $Window
+        $bitmap = Get-WindowFrame $Window
         try {
             $best = 0
             $lastRow = @{}
@@ -268,8 +356,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
                 $run = 0
                 for ($x = [int]($bitmap.Width * 0.14); $x -lt $bitmap.Width * 0.86; $x += 8) {
                     $sample = $bitmap.GetPixel($x, $y)
-                    if ($sample.$Color -ge 225 -and $sample.G -le 30 -and
-                        ($Color -eq 'R' -and $sample.B -le 30 -or $Color -eq 'B' -and $sample.R -le 30)) {
+                    if ($sample.$Color -ge 225 -and $sample.G -le 30 -and $sample.$otherChannel -le 30) {
                         $run++
                         if ($run -ge 8) {
                             $thisRow[$x] = 1 + $lastRow[$x]
@@ -343,6 +430,31 @@ function Quit-Gallery($Window, $Process) {
     if (!$Process.WaitForExit(10000) -or $Process.ExitCode -ne 0) { throw 'The gallery process did not quit normally.' }
 }
 
+function Stop-OwnedProcess($Process) {
+    if (!$Process.HasExited) {
+        $Process.Kill()
+        if (!$Process.WaitForExit(3000)) { throw "Process $($Process.Id) did not exit." }
+    }
+}
+
+function Archive-FreshProfile([string]$Path) {
+    $appData = (Get-Item -LiteralPath $env:APPDATA).FullName
+    $archive = Join-Path $appData "local-media-gallery-portable-ci-$([guid]::NewGuid())"
+    $null = Wait-For 'release of the private browser profile' {
+        $profile = Get-Item -LiteralPath $Path
+        if (!$profile.PSIsContainer -or $profile.Parent.FullName -ine $appData -or
+            $profile.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or (Test-Path -LiteralPath $archive)) {
+            throw 'Refusing to move an unexpected gallery profile.'
+        }
+        try {
+            [IO.Directory]::Move($profile.FullName, $archive)
+            return $true
+        } catch [Management.Automation.MethodInvocationException] {
+            if ($_.Exception.InnerException -isnot [IO.IOException]) { throw }
+        }
+    } 5
+}
+
 $receipt = Join-Path $EvidenceDirectory 'native-launch.json'
 $report = [ordered]@{
     environment = if ($sandbox) { 'Windows Sandbox' } else { 'Windows hosted runner' }
@@ -350,25 +462,68 @@ $report = [ordered]@{
     input = 'Windows SendInput double-click on the exact file item in Explorer'
     steps = $steps
 }
+$browserProcess = $null
+$failure = $null
+$phase = 'desktop-readiness'
 try {
+    Initialize-Desktop
+    if ($imageOnly) {
+        $screen = [Windows.Forms.Screen]::PrimaryScreen
+        $report.desktop = [ordered]@{
+            interactive = [Environment]::UserInteractive
+            session = (Get-Process -Id $PID).SessionId
+            width = $screen.Bounds.Width
+            height = $screen.Bounds.Height
+        }
+        if (!$report.desktop.interactive -or !$report.desktop.session -or
+            $report.desktop.width -lt 640 -or $report.desktop.height -lt 480) {
+            throw 'An interactive Windows desktop of at least 640 by 480 is required.'
+        }
+    }
     $additionalFailure = $null
-    for ($launch = 1; $launch -le 2; $launch++) {
+    $launchCount = if ($imageOnly) { $ImageLaunches } else { 2 }
+    for ($launch = 1; $launch -le $launchCount; $launch++) {
+        if ($imageOnly) {
+            $phase = 'profile-readiness'
+            $profile = Join-Path (Get-Item -LiteralPath $env:APPDATA).FullName 'local-media-gallery-portable'
+            if (Test-Path -LiteralPath $profile) { throw 'The gallery profile must be absent before launch.' }
+        }
+        $phase = 'explorer-launch'
         $gallery = Open-Gallery
         $startup = [ordered]@{ launch = $launch; galleryPid = $gallery.Id; ordinaryLaunch = $true; candidates = @() }
         $steps.Add($startup)
+        $phase = 'browser-window'
         try {
-            $browser = Wait-For 'a dedicated browser window containing Local Media Gallery' { Find-BrowserWindow $startup } 30
+            $browser = Wait-For 'a dedicated browser window containing Local Media Gallery' {
+                if ($imageOnly) { Find-BrowserWindow $startup $gallery.Id } else { Find-BrowserWindow $startup }
+            } 30
             $window = $browser.Window
             $startup.browserPid = $browser.Id
+            if ($imageOnly) {
+                if (!$browser.Path) { throw 'The attributed browser executable path was unavailable.' }
+                $candidateProcess = Get-Process -Id $browser.Id
+                $null = $candidateProcess.Handle
+                if ($candidateProcess.Path -ine $browser.Path) {
+                    $candidateProcess.Dispose()
+                    throw 'The attributed browser process changed before its handle was acquired.'
+                }
+                $browserProcess = $candidateProcess
+                $startup.browserExecutable = $browser.Path
+                $startup.loopbackPort = $browser.LoopbackPort
+                $startup.freshProfile = $true
+            }
             $startup.autoFocused = $window -eq [PortableDesktop]::GetForegroundWindow()
             if (!$startup.autoFocused) { $null = Wait-For 'the attributed browser window foreground' { [PortableDesktop]::Focus($window) } 5 }
         } catch {
-            Save-StartupFailure $startup $launch
+            if (!$imageOnly) { Save-StartupFailure $startup $launch }
             throw
         }
-        $steps.Add((Observe-AppWindow $browser))
+        $phase = 'app-window-chrome'
+        Observe-AppWindow $browser $launch
+        $phase = 'image-rendering'
         Save-ImageFrame $window "native-red-$launch" 'R'
-        if ($launch -eq 2) {
+        if (!$imageOnly -and $launch -eq 2) {
+            $phase = 'extended-viewer-checks'
             try {
                 $steps.Add((Play-Video $window))
                 Switch-Folder $window
@@ -385,23 +540,51 @@ try {
                 if ($window -eq [PortableDesktop]::GetForegroundWindow()) { [Windows.Forms.SendKeys]::SendWait('{ESC}') }
             }
         }
+        $phase = 'shutdown'
         Quit-Gallery $window $gallery
-        $steps.Add([ordered]@{ launch = $launch; exitCode = $gallery.ExitCode })
+        $shutdown = [ordered]@{ launch = $launch; exitCode = $gallery.ExitCode }
+        $steps.Add($shutdown)
         $gallery.Dispose()
         $gallery = $null
+        if ($imageOnly) {
+            $phase = 'profile-cleanup'
+            $shutdown.browserClosedByApp = $browserProcess.WaitForExit(5000)
+            Stop-OwnedProcess $browserProcess
+            $browserProcess.Dispose()
+            $browserProcess = $null
+            Archive-FreshProfile $profile
+            $shutdown.profileArchived = $true
+        }
     }
     if ($additionalFailure) { throw $additionalFailure }
     $report.result = 'pass'
 } catch {
     $report.result = 'fail'
     $report.error = $_.ToString()
-    throw
+    $report.failurePhase = $phase
+    $failure = $_
 } finally {
-    if ($gallery) {
-        if (!$gallery.HasExited) { $gallery.Kill(); $null = $gallery.WaitForExit(3000) }
-        $gallery.Dispose()
+    $cleanupErrors = @(
+        foreach ($process in @($gallery, $browserProcess)) {
+            if (!$process) { continue }
+            try { Stop-OwnedProcess $process } catch { $_.ToString() } finally { $process.Dispose() }
+        }
+    )
+    if ($cleanupErrors.Count) {
+        $report.cleanupErrors = $cleanupErrors
+        if (!$failure) {
+            $report.result = 'fail'
+            $report.failurePhase = 'process-cleanup'
+            $failure = 'Failed to stop an owned verification process.'
+        }
     }
-    $json = $report | ConvertTo-Json -Depth 8
-    [IO.File]::WriteAllText($receipt, "$json`n", [Text.UTF8Encoding]::new($false))
+    try {
+        $json = $report | ConvertTo-Json -Depth 8
+        [IO.File]::WriteAllText($receipt, "$json`n", [Text.UTF8Encoding]::new($false))
+    } catch {
+        if (!$failure) { throw }
+        Write-Warning "Could not write the native verification receipt: $_"
+    }
 }
+if ($failure) { throw $failure }
 Write-Output $json
