@@ -65,6 +65,7 @@ public static class PortableDesktop {
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     public static int[] ClientBounds(IntPtr window) {
         Rect client;
@@ -72,6 +73,12 @@ public static class PortableDesktop {
         if (!GetClientRect(window, out client) || !ClientToScreen(window, ref origin))
             throw new InvalidOperationException("Could not locate the foreground browser client area.");
         return new int[] { origin.x, origin.y, client.right, client.bottom };
+    }
+
+    public static int[] WindowBounds(IntPtr window) {
+        Rect rect;
+        if (!GetWindowRect(window, out rect)) throw new InvalidOperationException("Could not locate the foreground browser window.");
+        return new int[] { rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top };
     }
 
     public static IntPtr[] VisibleWindows(uint process) {
@@ -224,8 +231,8 @@ function Find-BrowserWindow($Observation, [int]$GalleryId = 0) {
     $Observation.candidates = $candidates.ToArray()
 }
 
-function Get-ClientFrame($Window) {
-    $bounds = [PortableDesktop]::ClientBounds($Window)
+function Get-WindowFrame($Window, [switch]$IncludeChrome) {
+    $bounds = if ($IncludeChrome) { [PortableDesktop]::WindowBounds($Window) } else { [PortableDesktop]::ClientBounds($Window) }
     $client = [Drawing.Rectangle]::new($bounds[0], $bounds[1], $bounds[2], $bounds[3])
     $screen = [Drawing.Rectangle]::Intersect($client, [Windows.Forms.Screen]::FromHandle($Window).Bounds)
     if ($screen.Width -lt 100 -or $screen.Height -lt 100) { throw 'The attributed browser client is too small to capture.' }
@@ -245,7 +252,7 @@ function Save-StartupFailure($Observation, [int]$Launch) {
     if ($foreground -eq [IntPtr]::Zero) { return }
     $Observation.foregroundTitle = Safe-Title $foreground
     try {
-        $bitmap = Get-ClientFrame $foreground
+        $bitmap = Get-WindowFrame $foreground
         try {
             $file = "native-startup-timeout-$Launch.png"
             $bitmap.Save((Join-Path $EvidenceDirectory $file), [Drawing.Imaging.ImageFormat]::Png)
@@ -254,18 +261,72 @@ function Save-StartupFailure($Observation, [int]$Launch) {
     } catch { $Observation.captureError = $_.ToString() }
 }
 
-function Observe-AppWindow($Browser) {
+function Test-InDocument($Element) {
+    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+    for ($parent = $walker.GetParent($Element); $parent; $parent = $walker.GetParent($parent)) {
+        if ($parent.Current.ControlType -eq [Windows.Automation.ControlType]::Document) { return $true }
+    }
+    return $false
+}
+
+function Observe-AppWindow($Browser, [int]$Launch) {
     $window = $Browser.Window
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-    $byTab = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [Windows.Automation.ControlType]::Tab)
-    $tabs = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $byTab) | Where-Object { !$_.Current.IsOffscreen })
-    $address = Find-Control $window 'Address and search bar' ([Windows.Automation.ControlType]::Edit)
-    if (!$address) { $address = Find-Control $window 'Search or enter web address' ([Windows.Automation.ControlType]::Edit) }
-    if ($tabs.Count -or $address) { throw 'The gallery window displays a browser tab strip or address bar.' }
-    return [ordered]@{
+    $observation = [ordered]@{
+        launch = $Launch
         executable = [IO.Path]::GetFileName($Browser.Path); version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Browser.Path).ProductVersion
-        windowHandle = $window.ToInt64(); appMode = $true; visibleTabStrips = 0; visibleAddressBars = 0
+        windowHandle = $window.ToInt64(); appMode = $true; visibleTabStrips = 0; visibleTabItems = 0; visibleAddressBars = 0
+    }
+    $steps.Add($observation)
+    $document = Wait-For 'the gallery document in the attributed window' {
+        Find-Control $window 'Local Media Gallery' ([Windows.Automation.ControlType]::Document)
+    }
+    if ($imageOnly) {
+        if ($window -ne [PortableDesktop]::GetForegroundWindow()) { throw 'The gallery window lost foreground before capture.' }
+        $frame = Get-WindowFrame $window -IncludeChrome
+        try {
+            $file = "native-app-$Launch.png"
+            $path = Join-Path $EvidenceDirectory $file
+            $frame.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+            $observation.foregroundFrame = $file
+            $observation.foregroundFrameSha256 = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
+        } finally { $frame.Dispose() }
+    }
+
+    $documentBounds = $document.Current.BoundingRectangle
+    if ($documentBounds.IsEmpty -or $documentBounds.Width -le 0 -or $documentBounds.Height -le 0) {
+        throw 'The visible gallery document has no usable bounds.'
+    }
+    $observation.documentBounds = @($documentBounds.X, $documentBounds.Y, $documentBounds.Width, $documentBounds.Height)
+    $screen = [Windows.Forms.Screen]::FromHandle($window).Bounds
+    $clip = [Windows.Rect]::Intersect($root.Current.BoundingRectangle,
+        [Windows.Rect]::new($screen.X, $screen.Y, $screen.Width, $screen.Height))
+    $observation.chromeCandidates = @(
+        foreach ($type in @([Windows.Automation.ControlType]::Tab, [Windows.Automation.ControlType]::TabItem, [Windows.Automation.ControlType]::Edit)) {
+            $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, $type)
+            foreach ($element in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
+                $name = $element.Current.Name
+                if ($type -eq [Windows.Automation.ControlType]::Edit -and
+                    $name -notin @('Address and search bar', 'Search or enter web address', 'Address bar')) { continue }
+                $bounds = [Windows.Rect]::Intersect($element.Current.BoundingRectangle, $clip)
+                $outside = !$bounds.IsEmpty -and $bounds.Width -gt 0 -and $bounds.Height -gt 0 -and !$documentBounds.IntersectsWith($bounds)
+                $visible = !$element.Current.IsOffscreen -and $outside -and !(Test-InDocument $element)
+                $safeName = $name -replace '(/start/)[A-Z2-7]+', '$1[redacted]' -replace '[\x00-\x1F\x7F]', ' '
+                if ($safeName.Length -gt 100) { $safeName = $safeName.Substring(0, 100) }
+                if ($visible) {
+                    if ($type -eq [Windows.Automation.ControlType]::Edit) { $observation.visibleAddressBars++ }
+                    if ($type -eq [Windows.Automation.ControlType]::Tab) { $observation.visibleTabStrips++ }
+                    if ($type -eq [Windows.Automation.ControlType]::TabItem) { $observation.visibleTabItems++ }
+                }
+                [ordered]@{
+                    name = $safeName; type = $type.ProgrammaticName; visibleNativeChrome = $visible
+                    bounds = if (!$bounds.IsEmpty) { @($bounds.X, $bounds.Y, $bounds.Width, $bounds.Height) } else { @() }
+                }
+            }
+        }
+    )
+    if ($observation.visibleTabStrips -or $observation.visibleTabItems -or $observation.visibleAddressBars) {
+        throw 'The gallery window displays a browser tab strip or address bar.'
     }
 }
 
@@ -280,7 +341,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
         if ($Window -ne [PortableDesktop]::GetForegroundWindow()) { return }
         $viewer.imageExposed = [bool](Find-Control $Window 'red.png' ([Windows.Automation.ControlType]::Image))
         $viewer.mediaError = [bool](Find-Control $Window 'Media unavailable. The file may have moved or its format may require a different browser.')
-        $bitmap = Get-ClientFrame $Window
+        $bitmap = Get-WindowFrame $Window
         try {
             $best = 0
             $lastRow = @{}
@@ -452,7 +513,8 @@ try {
             if (!$imageOnly) { Save-StartupFailure $startup $launch }
             throw
         }
-        $steps.Add((Observe-AppWindow $browser))
+        $phase = 'app-window-chrome'
+        Observe-AppWindow $browser $launch
         $phase = 'image-rendering'
         Save-ImageFrame $window "native-red-$launch" 'R'
         if (!$imageOnly -and $launch -eq 2) {
