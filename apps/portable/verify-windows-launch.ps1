@@ -183,12 +183,17 @@ function Open-Gallery {
     $point = Wait-For 'the clickable Explorer file entry' {
         $item = Find-Control $window $fileName ([Windows.Automation.ControlType]::ListItem)
         if (!$item) { $item = Find-Control $window $processName ([Windows.Automation.ControlType]::ListItem) }
-        if ($item) { return $item.GetClickablePoint() }
+        $clickable = [Windows.Point]::new()
+        if ($item -and $item.TryGetClickablePoint([ref]$clickable)) { return $clickable }
     }
     [PortableDesktop]::Click($window, [int]$point.X, [int]$point.Y, 2)
     $process = Wait-For 'the exact executable process' { Find-GalleryProcess }
     if (@($process).Count -ne 1) { throw 'The Explorer double-click must start one executable instance.' }
     $null = $process.Handle
+    if ($imageOnly) {
+        # Avoid targeting a stale Explorer window when opening the same folder again.
+        try { $explorer.Quit() } catch { Write-Warning 'Explorer closed before the verification could close its folder.' }
+    }
     return $process
 }
 
