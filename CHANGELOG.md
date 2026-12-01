@@ -17,6 +17,11 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 - Advanced ExifTool JSON uses smaller monospace text and syntax highlighting.
   Long lines scroll horizontally within the JSON block.
 
+### Verification
+
+- Add a hosted Windows check for normal portable launch and visible viewer
+  pixels with external networking blocked.
+
 ## [0.4.3]
 
 ### Added
