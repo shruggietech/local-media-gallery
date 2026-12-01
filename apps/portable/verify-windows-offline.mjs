@@ -22,9 +22,13 @@ const release = {
 };
 const app = fileURLToPath(new URL(".", import.meta.url));
 const run = promisify(execFile);
-const powershell = (script, args, options) => run("powershell.exe", [
-  "-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-File", path.join(app, script), ...args,
-], { windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024, ...options });
+function powershell(script, args, { env = process.env, ...options }) {
+  // The Actions shell is PowerShell 7. Let Windows PowerShell 5.1 load its own modules.
+  const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
+  return run("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-File", path.join(app, script), ...args,
+  ], { windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024, env: childEnv, ...options });
+}
 
 function hostedEvidenceDirectory() {
   assert.equal(process.platform, "win32");

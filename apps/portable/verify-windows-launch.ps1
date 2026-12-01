@@ -434,12 +434,17 @@ try {
             $window = $browser.Window
             $startup.browserPid = $browser.Id
             if ($imageOnly) {
-                $browserProcess = Get-Process -Id $browser.Id
-                $null = $browserProcess.Handle
+                if (!$browser.Path) { throw 'The attributed browser executable path was unavailable.' }
+                $candidateProcess = Get-Process -Id $browser.Id
+                $null = $candidateProcess.Handle
+                if ($candidateProcess.Path -ine $browser.Path) {
+                    $candidateProcess.Dispose()
+                    throw 'The attributed browser process changed before its handle was acquired.'
+                }
+                $browserProcess = $candidateProcess
                 $startup.browserExecutable = $browser.Path
                 $startup.loopbackPort = $browser.LoopbackPort
                 $startup.freshProfile = $true
-                if (!$startup.browserExecutable) { throw 'The attributed browser executable path was unavailable.' }
             }
             $startup.autoFocused = $window -eq [PortableDesktop]::GetForegroundWindow()
             if (!$startup.autoFocused) { $null = Wait-For 'the attributed browser window foreground' { [PortableDesktop]::Focus($window) } 5 }
@@ -506,8 +511,13 @@ try {
             $failure = 'Failed to stop an owned verification process.'
         }
     }
-    $json = $report | ConvertTo-Json -Depth 8
-    [IO.File]::WriteAllText($receipt, "$json`n", [Text.UTF8Encoding]::new($false))
+    try {
+        $json = $report | ConvertTo-Json -Depth 8
+        [IO.File]::WriteAllText($receipt, "$json`n", [Text.UTF8Encoding]::new($false))
+    } catch {
+        if (!$failure) { throw }
+        Write-Warning "Could not write the native verification receipt: $_"
+    }
 }
 if ($failure) { throw $failure }
 Write-Output $json
