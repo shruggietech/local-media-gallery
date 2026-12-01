@@ -334,6 +334,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
     Click-Button $Window 'red.png'
     $null = Wait-For 'the opened image viewer' { Find-Control $Window 'Close viewer' ([Windows.Automation.ControlType]::Button) }
     $frame = Join-Path $EvidenceDirectory "$Label.png"
+    $otherChannel = if ($Color -eq 'R') { 'B' } else { 'R' }
     $viewer = [ordered]@{ viewerOpened = $true; expectedColor = $Color; imageExposed = $false; mediaError = $false;
         maxConnectedSamples = 0; file = $null }
     $steps.Add($viewer)
@@ -350,8 +351,7 @@ function Save-ImageFrame($Window, [string]$Label, [string]$Color) {
                 $run = 0
                 for ($x = [int]($bitmap.Width * 0.14); $x -lt $bitmap.Width * 0.86; $x += 8) {
                     $sample = $bitmap.GetPixel($x, $y)
-                    if ($sample.$Color -ge 225 -and $sample.G -le 30 -and
-                        ($Color -eq 'R' -and $sample.B -le 30 -or $Color -eq 'B' -and $sample.R -le 30)) {
+                    if ($sample.$Color -ge 225 -and $sample.G -le 30 -and $sample.$otherChannel -le 30) {
                         $run++
                         if ($run -ge 8) {
                             $thisRow[$x] = 1 + $lastRow[$x]
