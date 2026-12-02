@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.4]
+
+### Added
+
+- Windows File Explorer shows the portable executable’s description, product
+  name, copyright, and release version in **Properties → Details**.
+
 ### Fixed
 
 - Opening an animated image plays it even when thumbnail animation is off.
@@ -21,6 +28,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 - Add a hosted Windows check for normal portable launch and visible viewer
   pixels with external networking blocked.
+- Check the packaged executable’s version in Windows File Explorer and inspect
+  the available file properties on Ubuntu.
 
 ## [0.4.3]
 

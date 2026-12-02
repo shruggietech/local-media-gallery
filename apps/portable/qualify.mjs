@@ -8,6 +8,7 @@ import { extractPortable, smoke } from "./smoke.mjs";
 import { verifyPortableMedia } from "./verify-media.mjs";
 import { verifyPortableSidecars } from "./verify-sidecars.mjs";
 import { verifyWindowsStartup } from "./verify-windows-startup.mjs";
+import { verifyWindowsExecutable } from "./verify-windows-executable.mjs";
 
 const target = process.argv[2] || hostTarget;
 const packageOnly = process.argv[3] === "--package-only";
@@ -54,9 +55,15 @@ try {
     checks.push(() => verifyPortableMedia(target, archive));
     checks.push(() => verifyPortableSidecars(target, archive));
   }
+  if (hosted && target === "windows-x64") {
+    checks.push(() => verifyWindowsExecutable(archive));
+  }
   if (hosted && target === "linux-x64") {
     checks.push(() => command("xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24",
       process.execPath, path.join(app, "verify-linux-launch.mjs"), archive,
+    ]));
+    checks.push(() => command("xvfb-run", ["-a", "-s", "-screen 0 1600x1000x24",
+      "dbus-run-session", "--", process.execPath, path.join(app, "verify-linux-metadata.mjs"), archive,
     ]));
   }
   const failures = [];
