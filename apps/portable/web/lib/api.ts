@@ -2,8 +2,9 @@
 import type { Asset, Config, Snapshot } from "./types";
 
 export interface SidecarDetails {
-  originalFilename: string;
+  originalFilename?: string;
   exifTool?: string;
+  sidecars?: { id: string; title: string; json: string }[];
 }
 
 async function call<T>(url: string, method = "GET", payload?: unknown, signal?: AbortSignal): Promise<T> {

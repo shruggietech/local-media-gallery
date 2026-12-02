@@ -4,6 +4,12 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- Viewer Details shows raw JSON in separate collapsible sections for valid
+  Nastia and AI sidecars. The build discovers supported sidecar schemas
+  from the embedded schema directory.
+
 ## [0.4.4]
 
 ### Added

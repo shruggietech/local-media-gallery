@@ -191,17 +191,17 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = file.WriteString(strings.Repeat(" ", maxMakeIndexSidecarBytes))
+		_, err = file.WriteString(strings.Repeat(" ", maxSidecarBytes))
 		file.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
-		sidecar, err := g.openMakeIndexSidecar(item.ID, item.Revision)
-		if sidecar != nil {
-			sidecar.Close()
+		sidecars, err := g.openSidecars(item.ID, item.Revision, nil)
+		if sidecars.makeIndex != nil {
+			sidecars.makeIndex.Close()
 		}
-		if sidecar != nil || err != nil {
-			t.Fatalf("oversized sidecar opened = %v, err = %v", sidecar != nil, err)
+		if sidecars.makeIndex != nil || err != nil {
+			t.Fatalf("oversized sidecar opened = %v, err = %v", sidecars.makeIndex != nil, err)
 		}
 	})
 	t.Run("linked", func(t *testing.T) {
@@ -216,12 +216,12 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		sidecar, err := g.openMakeIndexSidecar(item.ID, item.Revision)
-		if sidecar != nil {
-			sidecar.Close()
+		sidecars, err := g.openSidecars(item.ID, item.Revision, nil)
+		if sidecars.makeIndex != nil {
+			sidecars.makeIndex.Close()
 		}
-		if sidecar != nil || err != nil {
-			t.Fatalf("linked sidecar opened = %v, err = %v", sidecar != nil, err)
+		if sidecars.makeIndex != nil || err != nil {
+			t.Fatalf("linked sidecar opened = %v, err = %v", sidecars.makeIndex != nil, err)
 		}
 	})
 }

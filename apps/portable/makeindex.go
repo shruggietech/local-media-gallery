@@ -4,45 +4,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
-const maxMakeIndexSidecarBytes = 16 * 1024 * 1024
-
 type makeIndexDetails struct {
 	OriginalFilename string `json:"originalFilename"`
 	ExifTool         string `json:"exifTool,omitempty"`
-}
-
-func (g *gallery) openMakeIndexSidecar(id, version string) (*os.File, error) {
-	media, item, _, err := g.media(id, version)
-	if err != nil {
-		return nil, err
-	}
-	media.Close()
-
-	sidecar, info, err := g.openRegular(filepath.FromSlash(item.Path) + "_meta.json")
-	if err != nil {
-		return nil, nil
-	}
-	if info.Size() > maxMakeIndexSidecarBytes {
-		sidecar.Close()
-		return nil, nil
-	}
-	return sidecar, nil
-}
-
-func readMakeIndexDetails(sidecar *os.File) *makeIndexDetails {
-	data, err := io.ReadAll(io.LimitReader(sidecar, maxMakeIndexSidecarBytes+1))
-	if err != nil || len(data) > maxMakeIndexSidecarBytes {
-		return nil
-	}
-	return parseMakeIndexDetails(data)
 }
 
 type makeIndexObject map[string]json.RawMessage

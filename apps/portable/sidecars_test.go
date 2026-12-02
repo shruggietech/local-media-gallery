@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+const nastiaFixture = `{
+  "BasicInfo": {
+    "Id": "9baf8330-d752-4efa-8103-e43e6aec0094",
+    "IsLiked": false,
+    "FileName": "original.webp",
+    "Url": "https://example.invalid/original.webp",
+    "IsReference": false,
+    "Extension": "webp",
+    "IsReady": true,
+    "CreatedAt": "2026-05-14T20:59:00Z",
+    "CompanionId": "89892dc3-01d3-4b92-b1c5-5525040868ba"
+  },
+  "DetailedInfo": {"XAmzMeta": null, "GenerationRequest": null, "ImageOverview": null}
+}
+`
+
+const aiFixture = `{
+  "schema_version": 1,
+  "metadata": {
+    "duration": 7.25,
+    "models": {
+      "model": {"file_name": "<b>text</b>", "version": "1", "threshold": 0.25, "frame_interval": 2, "ai_model_id": 9007199254740993}
+    }
+  },
+  "timespans": {"model": {"label": [{"start": 0, "end": 4, "confidence": 0.75}]}}
+}
+`
+
+func testSchemaSidecarRequest(g *gallery, item asset) *httptest.ResponseRecorder {
+	const address = "127.0.0.1:8000"
+	s := &server{address: address, token: "test-launch-token", active: g}
+	request := httptest.NewRequest(http.MethodGet, "http://"+address+
+		"/api/gallery/"+g.generation+"/metadata/"+item.ID+"/"+item.Revision, nil)
+	request.AddCookie(&http.Cookie{Name: "lmg_portable_8000", Value: s.token})
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	return response
+}
+
+func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
+	g, item := stocked(t)
+	documents := map[string]string{
+		"sample.png_Nastia.json": nastiaFixture,
+		"sample.png_AI.json":     aiFixture,
+		"sample.png_meta.json":   makeIndexWithMetadata(exifToolEntry),
+	}
+	for name, document := range documents {
+		if err := os.WriteFile(filepath.Join(g.path, name), []byte(document), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := testSchemaSidecarRequest(g, item)
+	if response.Code != http.StatusOK {
+		t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
+	}
+	var details struct {
+		OriginalFilename string
+		ExifTool         string
+		Sidecars         []struct {
+			ID    string
+			Title string
+			JSON  string
+		}
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
+		t.Fatal(err)
+	}
+	if details.OriginalFilename != "Original name.png" || !strings.Contains(details.ExifTool, "<b>plain text</b>") {
+		t.Fatalf("MakeIndex details were not retained: %+v", details)
+	}
+	if len(details.Sidecars) != 2 {
+		t.Fatalf("sidecars = %+v, want two validated records", details.Sidecars)
+	}
+	seen := make(map[string]bool)
+	for _, sidecar := range details.Sidecars {
+		var title, document string
+		switch strings.ToLower(sidecar.ID) {
+		case "nastia":
+			title, document = "Nastia", nastiaFixture
+		case "ai":
+			title, document = "AI", aiFixture
+		default:
+			t.Fatalf("unexpected sidecar ID %q", sidecar.ID)
+		}
+		if seen[title] || sidecar.Title != title || sidecar.JSON != document {
+			t.Fatalf("%s sidecar was duplicated, mislabeled, or changed: %+v", title, sidecar)
+		}
+		seen[title] = true
+	}
+	for name, document := range documents {
+		data, err := os.ReadFile(filepath.Join(g.path, name))
+		if err != nil || string(data) != document {
+			t.Fatalf("sidecar %s changed on disk, err = %v", name, err)
+		}
+	}
+}
+
+func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
+	cases := []struct {
+		name     string
+		filename string
+		document string
+	}{
+		{"missing Nastia field", "sample.png_Nastia.json", strings.Replace(nastiaFixture, `"IsLiked": false,`, "", 1)},
+		{"invalid AI value", "sample.png_AI.json", strings.Replace(aiFixture, `"confidence": 0.75`, `"confidence": "high"`, 1)},
+		{"invalid UTF-8", "sample.png_AI.json", strings.Replace(aiFixture, "<b>text</b>", "\xff", 1)},
+		{"trailing JSON", "sample.png_AI.json", aiFixture + "{}"},
+		{"wrong schema", "sample.png_Nastia.json", aiFixture},
+		{"wrong name", "sample_Nastia.json", nastiaFixture},
+		{"different media", "other.png_AI.json", aiFixture},
+		{"unknown suffix", "sample.png_unknown.json", aiFixture},
+		{"oversized", "sample.png_AI.json", aiFixture + strings.Repeat(" ", maxSidecarBytes)},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			g, item := stocked(t)
+			if err := os.WriteFile(filepath.Join(g.path, tt.filename), []byte(tt.document), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if response := testSchemaSidecarRequest(g, item); response.Code != http.StatusNoContent {
+				t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusNoContent)
+			}
+		})
+	}
+}
+
+func TestSchemaSidecarsSkipLinkedFiles(t *testing.T) {
+	g, item := stocked(t)
+	outside := filepath.Join(t.TempDir(), "outside.json")
+	if err := os.WriteFile(outside, []byte(aiFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(g.path, "sample.png_AI.json")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot create a symlink on this runner: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if response := testSchemaSidecarRequest(g, item); response.Code != http.StatusNoContent {
+		t.Fatalf("linked metadata status = %d", response.Code)
+	}
+}
+
+func TestSchemaRegistryDiscoversSchemasWithoutRegistration(t *testing.T) {
+	files := fstest.MapFS{
+		"demo.schema.json": {Data: []byte(`{
+		  "$schema":"https://json-schema.org/draft/2020-12/schema",
+		  "title":"Demo archive",
+		  "$defs":{"item":{"type":"string"}},
+		  "$ref":"#/$defs/item"
+		}`)},
+		"example.json": {Data: []byte(`"a sample document"`)},
+	}
+	compiled, err := compileSidecarSchemas(files)
+	if err != nil || len(compiled) != 1 {
+		t.Fatalf("discovered %d schema(s), err = %v", len(compiled), err)
+	}
+	g, item := stocked(t)
+	const raw = `"sample document"`
+	if err := os.WriteFile(filepath.Join(g.path, "sample.png_Demo.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := g.openSidecars(item.ID, item.Revision, compiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := opened.details()
+	want := sidecarSection{ID: "demo", Title: "Demo archive", JSON: raw}
+	if len(details.Sidecars) != 1 || details.Sidecars[0] != want {
+		t.Fatalf("discovered sidecar data = %+v, want %+v", details.Sidecars, want)
+	}
+}
+
+func TestSchemaRegistryRejectsUnbundledReferences(t *testing.T) {
+	requests := make(chan struct{}, 1)
+	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- struct{}{}:
+		default:
+		}
+		_, _ = w.Write([]byte(`{"type":"string"}`))
+	}))
+	defer external.Close()
+	files := fstest.MapFS{
+		"demo.schema.json": {Data: []byte(`{"$ref":"` + external.URL + `/external.schema.json"}`)},
+	}
+	if _, err := compileSidecarSchemas(files); err == nil {
+		t.Fatal("compiled a schema with an unbundled external reference")
+	}
+	select {
+	case <-requests:
+		t.Fatal("schema compiler requested a remote reference")
+	default:
+	}
+}

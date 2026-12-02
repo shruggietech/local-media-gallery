@@ -1,0 +1,96 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Schema for AI-generated metadata and time-based annotations.",
+    "type": "object",
+    "$defs": {
+        "ModelMetadata": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "file_name": {},
+                "version": {},
+                "threshold": {},
+                "frame_interval": {},
+                "ai_model_id": {}
+            },
+            "required": [
+                "file_name",
+                "version",
+                "threshold",
+                "frame_interval",
+                "ai_model_id"
+            ]
+        },
+        "TagTimespan": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "confidence": {
+                    "type": "number"
+                },
+                "end": {
+                    "type": "integer"
+                },
+                "start": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "start",
+                "confidence"
+            ]
+        },
+        "TagTimespans": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/TagTimespan"
+            }
+        },
+        "TagMap": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/TagTimespans"
+            }
+        },
+        "ModelMap": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/ModelMetadata"
+            }
+        },
+        "ModelTimespanMap": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/TagMap"
+            }
+        }
+    },
+    "properties": {
+        "schema_version": {},
+        "metadata": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "duration": {
+                    "type": "number"
+                },
+                "models": {
+                    "$ref": "#/$defs/ModelMap"
+                }
+            },
+            "required": [
+                "duration",
+                "models"
+            ]
+        },
+        "timespans": {
+            "$ref": "#/$defs/ModelTimespanMap"
+        }
+    },
+    "required": [
+        "schema_version",
+        "metadata",
+        "timespans"
+    ],
+    "additionalProperties": false
+}
