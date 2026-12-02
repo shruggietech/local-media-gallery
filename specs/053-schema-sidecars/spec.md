@@ -10,9 +10,15 @@ collapsed section. Missing and invalid sidecars have no section.
 
 - Bundle JSON Schema documents found in `apps/portable/sidecar-schemas/`.
   Discover new `<type>.schema.json` files without editing a registry.
-- Recognize the full media filename followed by `_Nastia.json` or
-  `_AI.json`, using the same filename rule for new schemas. Validate against
-  the bundled Draft 2020-12 definitions. Keep validation offline.
+- Read ordered filenames from each schema's optional `x-sidecar.patterns`.
+  Expand `<Name>` to the complete media filename and `<BaseName>` to the
+  filename with its last extension removed. For `photo.webp`, try
+  `photo.AI.json` then `photo.webp_AI.json` for AI, and
+  `photo.webp_Nastia.json` then `photo.Nastia.json` for Nastia.
+- Use the first valid file for each schema. For a schema without naming
+  annotations, keep the full media filename plus the schema-derived suffix.
+  Validate against the bundled Draft 2020-12 definitions and keep validation
+  offline.
 - Render the raw JSON for each validated sidecar. Preserve the existing
   MakeIndex original filename and Advanced ExifTool display.
 - Reject malformed or unrelated files. Inspect only adjacent regular files

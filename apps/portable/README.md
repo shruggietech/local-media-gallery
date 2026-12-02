@@ -38,21 +38,29 @@ beside the archive.
 ## Schema sidecars
 
 Viewer **Details** reads recognized JSON sidecars beside the active media
-file. For `photo.webp`, use `photo.webp_Nastia.json` or
-`photo.webp_AI.json`. Each validated sidecar has its own collapsed section
-for the raw JSON. The existing `photo.webp_meta.json` MakeIndex display is
-also available.
+file. For `photo.webp`, it tries these filenames in order and uses the
+first valid file for each schema.
+
+| Schema | First filename | Alternate filename |
+| --- | --- | --- |
+| AI | `photo.AI.json` | `photo.webp_AI.json` |
+| Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` |
+
+Each valid sidecar has a collapsed section for its raw JSON. The
+`photo.webp_meta.json` MakeIndex display is also available. Missing or
+invalid sidecars have no section. The viewer reads the original files in
+place, with a 16 MiB limit per sidecar.
 
 To enroll another format, add a Draft 2020-12 `<type>.schema.json` file to
 [`sidecar-schemas/`](sidecar-schemas/). Use a lowercase type containing
 letters, digits, or hyphen-separated words. The package build embeds every
-matching schema. Name the adjacent file
-`<complete media filename>_<type>.json`. For the type suffix, the viewer
-tries lowercase, initial capitals, then uppercase and uses the first
-readable regular file. Set the optional schema `title` to choose the
-section label. References can resolve within the bundled schemas. Missing
-or invalid sidecars have no section, and the viewer reads originals in
-place. Each sidecar has a 16 MiB limit.
+matching schema. Add an optional `x-sidecar` object with a `patterns` array
+to declare the adjacent filenames in lookup order. `<Name>` is the full
+media filename, including its extension. `<BaseName>` drops only the final
+extension. A schema without this annotation uses
+`<Name>_<type>.json` with lowercase, initial-capital, and uppercase type
+suffixes. The optional schema `title` sets the section label. Schema
+references resolve within the bundled directory.
 
 ## Maintainer commands
 

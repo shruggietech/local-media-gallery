@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -35,8 +36,13 @@ var sidecarIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 type sidecarSchema struct {
 	id       string
 	title    string
-	suffixes []string
+	patterns []sidecarPattern
 	schema   *jsonschema.Schema
+}
+
+type sidecarPattern struct {
+	baseName bool
+	suffix   string
 }
 
 type sidecarSection struct {
@@ -91,6 +97,12 @@ func compileSidecarSchemas(files fs.FS) ([]sidecarSchema, error) {
 			if title, ok := properties["title"].(string); ok && strings.TrimSpace(title) != "" {
 				schema.title = strings.TrimSpace(title)
 			}
+			if naming, present := properties["x-sidecar"]; present {
+				schema.patterns, err = parseSidecarPatterns(naming)
+				if err != nil {
+					return nil, fmt.Errorf("read sidecar schema %s: %w", name, err)
+				}
+			}
 		}
 		schemas = append(schemas, schema)
 	}
@@ -115,14 +127,39 @@ func sidecarType(id string) sidecarSchema {
 	if len(id) <= 2 {
 		title = strings.ToUpper(id)
 	}
-	suffixes := make([]string, 0, 3)
+	patterns := make([]sidecarPattern, 0, 3)
 	for _, spelling := range []string{id, strings.Join(words, "-"), strings.ToUpper(id)} {
 		suffix := "_" + spelling + ".json"
-		if len(suffixes) == 0 || suffixes[len(suffixes)-1] != suffix {
-			suffixes = append(suffixes, suffix)
+		if len(patterns) == 0 || patterns[len(patterns)-1].suffix != suffix {
+			patterns = append(patterns, sidecarPattern{suffix: suffix})
 		}
 	}
-	return sidecarSchema{id: id, title: title, suffixes: suffixes}
+	return sidecarSchema{id: id, title: title, patterns: patterns}
+}
+
+func parseSidecarPatterns(naming any) ([]sidecarPattern, error) {
+	settings, _ := naming.(map[string]any)
+	values, ok := settings["patterns"].([]any)
+	if !ok || len(values) == 0 {
+		return nil, fmt.Errorf("x-sidecar.patterns must be a nonempty list of filename patterns")
+	}
+	patterns := make([]sidecarPattern, 0, len(values))
+	for index, value := range values {
+		pattern, _ := value.(string)
+		suffix, baseName := strings.CutPrefix(pattern, "<BaseName>")
+		if !baseName {
+			suffix, ok = strings.CutPrefix(pattern, "<Name>")
+			if !ok {
+				return nil, fmt.Errorf("x-sidecar.patterns[%d] must start with <Name> or <BaseName>", index)
+			}
+		}
+		if !strings.HasSuffix(strings.ToLower(suffix), ".json") ||
+			strings.ContainsAny(suffix, `<>:"/\|?*`) || strings.IndexFunc(suffix, unicode.IsControl) >= 0 {
+			return nil, fmt.Errorf("x-sidecar.patterns[%d] must end in a literal JSON filename suffix", index)
+		}
+		patterns = append(patterns, sidecarPattern{baseName: baseName, suffix: suffix})
+	}
+	return patterns, nil
 }
 
 func parseSidecarJSON(data []byte) (any, error) {
@@ -133,7 +170,7 @@ func parseSidecarJSON(data []byte) (any, error) {
 }
 
 type openSchemaSidecar struct {
-	file   *os.File
+	files  []*os.File
 	schema sidecarSchema
 }
 
@@ -150,13 +187,21 @@ func (g *gallery) openSidecars(id, version string, schemas []sidecarSchema) (ope
 	media.Close()
 
 	path := filepath.FromSlash(item.Path)
+	baseName := strings.TrimSuffix(path, filepath.Ext(path))
 	opened := openSidecars{makeIndex: g.openAdjacentSidecar(path + "_meta.json")}
 	for _, schema := range schemas {
-		for _, suffix := range schema.suffixes {
-			if file := g.openAdjacentSidecar(path + suffix); file != nil {
-				opened.schemas = append(opened.schemas, openSchemaSidecar{file: file, schema: schema})
-				break
+		match := openSchemaSidecar{schema: schema}
+		for _, pattern := range schema.patterns {
+			prefix := path
+			if pattern.baseName {
+				prefix = baseName
 			}
+			if file := g.openAdjacentSidecar(prefix + pattern.suffix); file != nil {
+				match.files = append(match.files, file)
+			}
+		}
+		if len(match.files) != 0 {
+			opened.schemas = append(opened.schemas, match)
 		}
 	}
 	return opened, nil
@@ -189,14 +234,26 @@ func (opened openSidecars) details() sidecarDetails {
 		details.makeIndexDetails = parseMakeIndexDetails(readSidecar(opened.makeIndex))
 	}
 	for _, match := range opened.schemas {
-		data := bytes.TrimPrefix(readSidecar(match.file), []byte("\xef\xbb\xbf"))
+		if raw := match.firstValidJSON(); raw != "" {
+			details.Sidecars = append(details.Sidecars, sidecarSection{
+				ID: match.schema.id, Title: match.schema.title, JSON: raw,
+			})
+		}
+	}
+	return details
+}
+
+func (match openSchemaSidecar) firstValidJSON() string {
+	for index, file := range match.files {
+		data := bytes.TrimPrefix(readSidecar(file), []byte("\xef\xbb\xbf"))
 		document, err := parseSidecarJSON(data)
 		if err != nil || match.schema.schema.Validate(document) != nil {
 			continue
 		}
-		details.Sidecars = append(details.Sidecars, sidecarSection{
-			ID: match.schema.id, Title: match.schema.title, JSON: string(data),
-		})
+		for _, unused := range match.files[index+1:] {
+			unused.Close()
+		}
+		return string(data)
 	}
-	return details
+	return ""
 }

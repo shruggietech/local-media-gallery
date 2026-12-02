@@ -40,9 +40,11 @@ const missingFixture = "02-missing.png";
 const malformedFixture = "03-malformed.mp4";
 const unrelatedFixture = "04-unrelated.png";
 const pairFixture = "05-schema-pair.webp";
-const nastiaFixture = "06-nastia-only.webp";
+const nastiaFixture = "06-nastia.only.webp";
 const invalidSchemaFixture = "07-invalid-sidecars.webp";
 const aiFixture = "08-ai-only.webp";
+const pairAIFile = "05-schema-pair.AI.json";
+const nastiaBasenameFile = "06-nastia.only.Nastia.json";
 const literalMarkup = "<strong>literal tags inside metadata</strong>";
 const longValue = "long sidecar value ".repeat(96);
 const integerLexeme = "9007199254740993";
@@ -218,13 +220,16 @@ export async function verifyPortableSidecars(target, archive) {
       [pairFixture, webp],
       [pairFixture + "_meta.json", makeIndexSidecar("Original pair.webp", webp, exifTool)],
       [pairFixture + "_Nastia.json", JSON.stringify(nastiaSidecar(pairFixture), null, 2) + "\n"],
-      [pairFixture + "_AI.json", JSON.stringify(aiSidecar("pair"), null, 2) + "\n"],
+      ["05-schema-pair.Nastia.json", JSON.stringify(nastiaSidecar("alternate.webp"))],
+      [pairAIFile, JSON.stringify(aiSidecar("pair"), null, 2) + "\n"],
+      [pairFixture + "_AI.json", JSON.stringify(aiSidecar("alternate-pair"))],
       [nastiaFixture, webp],
-      [nastiaFixture + "_Nastia.json", JSON.stringify(nastiaSidecar(nastiaFixture))],
+      [nastiaBasenameFile, JSON.stringify(nastiaSidecar(nastiaFixture))],
       [invalidSchemaFixture, webp],
       [invalidSchemaFixture + "_Nastia.json", JSON.stringify({ BasicInfo: {}, DetailedInfo: {} })],
       [invalidSchemaFixture + "_AI.json", JSON.stringify({ ...aiSidecar("invalid"), timespans: [] })],
       [aiFixture, webp],
+      ["08-ai-only.AI.json", "{"],
       [aiFixture + "_AI.json", JSON.stringify(aiSidecar("only-ai"))],
     ]);
     await Promise.all(Array.from(files, ([name, data]) => writeFile(path.join(gallery, name), data)));
@@ -309,34 +314,38 @@ export async function verifyPortableSidecars(target, archive) {
     }
     report.checks.push("Navigation clears old metadata. Valid no-ExifTool, absent, malformed, and unrelated sidecars preserve details and playback");
 
-    for (const [name, suffixes] of [
-      [pairFixture, ["Nastia", "AI"]], [nastiaFixture, ["Nastia"]], [invalidSchemaFixture, []], [aiFixture, ["AI"]],
+    for (const [name, expectedFiles] of [
+      [pairFixture, { Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }],
+      [nastiaFixture, { Nastia: nastiaBasenameFile }],
+      [invalidSchemaFixture, {}],
+      [aiFixture, { AI: aiFixture + "_AI.json" }],
     ]) {
+      const titles = Object.keys(expectedFiles);
       report.fixture = name;
       const [response] = await Promise.all([metadataResponse(), detailButton(previous, "Next").click()]);
       const details = sidebar(name);
       const summaries = details.locator("details > summary");
       const hasMakeIndex = name === pairFixture;
-      assert.equal(response.status(), suffixes.length ? 200 : 204, name);
+      assert.equal(response.status(), titles.length ? 200 : 204, name);
       await details.getByText("Path", { exact: true }).waitFor();
       if (hasMakeIndex) await details.getByText("Original pair.webp", { exact: true }).waitFor();
-      const metadata = suffixes.length ? await response.json() : undefined;
+      const metadata = titles.length ? await response.json() : undefined;
       const entries = metadata?.sidecars ?? [];
-      assert.deepEqual(entries.map(({ title }) => title).sort(), [...suffixes].sort(), name + " validated sidecar titles");
-      for (const title of [...suffixes, ...(hasMakeIndex ? ["Advanced"] : [])]) {
+      assert.deepEqual(entries.map(({ title }) => title).sort(), titles.toSorted(), name + " validated sidecar titles");
+      for (const title of [...titles, ...(hasMakeIndex ? ["Advanced"] : [])]) {
         await summaries.filter({ hasText: new RegExp(`^${title}$`) }).waitFor();
       }
-      assert.equal(await summaries.count(), suffixes.length + Number(hasMakeIndex), name + " shows only its own metadata sections");
+      assert.equal(await summaries.count(), titles.length + Number(hasMakeIndex), name + " shows only its own metadata sections");
       assert.equal(await details.locator("details[open]").count(), 0, name + " starts with every metadata section collapsed");
-      for (const title of suffixes) {
+      for (const [title, filename] of Object.entries(expectedFiles)) {
         const { json } = entries.find(entry => entry.title === title);
-        assert.deepEqual(JSON.parse(json), JSON.parse(files.get(name + "_" + title + ".json")), title + " preserves the sidecar contents");
+        assert.equal(json, files.get(filename), title + " preserves the first valid sidecar in schema order");
         await verifySchemaPanel(details, title, json);
       }
-      assert.equal(await details.locator("details[open]").count(), suffixes.length, name + " sections expand independently");
+      assert.equal(await details.locator("details[open]").count(), titles.length, name + " sections expand independently");
       previous = name;
     }
-    report.checks.push("Nastia and AI sections coexist with MakeIndex, start collapsed, show literal JSON, and reset on navigation. Missing and invalid schemas leave no headings");
+    report.checks.push("Nastia and AI follow the schemas' filename order, fall back from invalid preferred files, and show literal JSON in collapsed sections alongside MakeIndex");
     await detailButton(previous, "Close viewer").click();
     await card("Settings").click();
     await page.getByRole("dialog", { name: "Settings", exact: true })

@@ -1,8 +1,10 @@
 # S053 Implementation plan
 
-1. Use the schema basename as a stable sidecar type. Derive its filename
-   suffix from that type and use the schema's title when present. The
-   screenshot confirms the full filename including the media extension.
+1. Use the schema basename as a stable sidecar type and use the schema's
+   title when present. Read declared `x-sidecar.patterns` in order. Resolve
+   each `<Name>` or `<BaseName>` pattern beside the media and use the first
+   valid file. Derive the existing type suffix when the schema omits naming
+   patterns.
 2. Embed the schema folder in the Go build. Use a pinned Draft 2020-12
    validator with format checking and a loader that refuses references
    outside the bundled schemas. Keep the original schema documents.

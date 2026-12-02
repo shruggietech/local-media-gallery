@@ -56,7 +56,7 @@ func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
 	g, item := stocked(t)
 	documents := map[string]string{
 		"sample.png_Nastia.json": nastiaFixture,
-		"sample.png_AI.json":     aiFixture,
+		"sample.AI.json":         aiFixture,
 		"sample.png_meta.json":   makeIndexWithMetadata(exifToolEntry),
 	}
 	for name, document := range documents {
@@ -110,6 +110,49 @@ func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
 	}
 }
 
+func TestSchemaSidecarsUseFirstValidDeclaredFilename(t *testing.T) {
+	alternateAI := strings.Replace(aiFixture, `"version": "1"`, `"version": "2"`, 1)
+	alternateNastia := strings.Replace(nastiaFixture, "original.webp", "alternate.webp", 1)
+	cases := []struct {
+		name          string
+		preferred     string
+		preferredJSON string
+		fallback      string
+		fallbackJSON  string
+		want          sidecarSection
+	}{
+		{"AI prefers basename", "sample.AI.json", aiFixture, "sample.png_AI.json", alternateAI,
+			sidecarSection{ID: "ai", Title: "AI", JSON: aiFixture}},
+		{"Nastia prefers full name", "sample.png_Nastia.json", nastiaFixture, "sample.Nastia.json", alternateNastia,
+			sidecarSection{ID: "nastia", Title: "Nastia", JSON: nastiaFixture}},
+		{"AI falls back after invalid JSON", "sample.AI.json", "{", "sample.png_AI.json", alternateAI,
+			sidecarSection{ID: "ai", Title: "AI", JSON: alternateAI}},
+		{"Nastia falls back after schema rejection", "sample.png_Nastia.json", aiFixture, "sample.Nastia.json", alternateNastia,
+			sidecarSection{ID: "nastia", Title: "Nastia", JSON: alternateNastia}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			g, item := stocked(t)
+			for name, document := range map[string]string{tt.preferred: tt.preferredJSON, tt.fallback: tt.fallbackJSON} {
+				if err := os.WriteFile(filepath.Join(g.path, name), []byte(document), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			response := testSchemaSidecarRequest(g, item)
+			if response.Code != http.StatusOK {
+				t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
+			}
+			var details struct{ Sidecars []sidecarSection }
+			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
+				t.Fatal(err)
+			}
+			if len(details.Sidecars) != 1 || details.Sidecars[0] != tt.want {
+				t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, tt.want)
+			}
+		})
+	}
+}
+
 func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -122,6 +165,8 @@ func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
 		{"trailing JSON", "sample.png_AI.json", aiFixture + "{}"},
 		{"wrong schema", "sample.png_Nastia.json", aiFixture},
 		{"wrong name", "sample_Nastia.json", nastiaFixture},
+		{"basename pattern with extension", "sample.png.Nastia.json", nastiaFixture},
+		{"name pattern without extension", "sample_AI.json", aiFixture},
 		{"different media", "other.png_AI.json", aiFixture},
 		{"unknown suffix", "sample.png_unknown.json", aiFixture},
 		{"oversized", "sample.png_AI.json", aiFixture + strings.Repeat(" ", maxSidecarBytes)},
@@ -183,6 +228,21 @@ func TestSchemaRegistryDiscoversSchemasWithoutRegistration(t *testing.T) {
 	want := sidecarSection{ID: "demo", Title: "Demo archive", JSON: raw}
 	if len(details.Sidecars) != 1 || details.Sidecars[0] != want {
 		t.Fatalf("discovered sidecar data = %+v, want %+v", details.Sidecars, want)
+	}
+}
+
+func TestSchemaRegistryRejectsInvalidFilenamePatterns(t *testing.T) {
+	cases := []string{
+		`{"type":"string","x-sidecar":{"patterns":"<Name>_Demo.json"}}`,
+		`{"type":"string","x-sidecar":{"patterns":["<Unknown>_Demo.json"]}}`,
+		`{"type":"string","x-sidecar":{"patterns":["<Name>/../outside.json"]}}`,
+		`{"type":"string","x-sidecar":{"patterns":["<BaseName>\\..\\outside.json"]}}`,
+	}
+	for _, document := range cases {
+		files := fstest.MapFS{"demo.schema.json": {Data: []byte(document)}}
+		if _, err := compileSidecarSchemas(files); err == nil {
+			t.Errorf("compiled schema with an invalid filename pattern: %s", document)
+		}
 	}
 }
 

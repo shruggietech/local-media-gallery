@@ -1,6 +1,12 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Schema for AI-generated metadata and time-based annotations.",
+    "x-sidecar": {
+        "patterns": [
+            "<BaseName>.AI.json",
+            "<Name>_AI.json"
+        ]
+    },
     "type": "object",
     "$defs": {
         "ModelMetadata": {

@@ -1,6 +1,12 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "Nastia.ai mediaasset metadata schema (unofficial).",
+    "x-sidecar": {
+        "patterns": [
+            "<Name>_Nastia.json",
+            "<BaseName>.Nastia.json"
+        ]
+    },
     "type": "object",
     "$defs": {
         "UUID": {
