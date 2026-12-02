@@ -4,7 +4,9 @@
     "x-sidecar": {
         "patterns": [
             "<Name>_Nastia.json",
-            "<BaseName>.Nastia.json"
+            "<BaseName>.Nastia.json",
+            "<Name>.Nastia.json",
+            "<BaseName>_Nastia.json"
         ]
     },
     "type": "object",

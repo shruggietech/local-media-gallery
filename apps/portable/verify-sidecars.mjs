@@ -44,7 +44,8 @@ const nastiaFixture = "06-nastia.only.webp";
 const invalidSchemaFixture = "07-invalid-sidecars.webp";
 const aiFixture = "08-ai-only.webp";
 const pairAIFile = "05-schema-pair.AI.json";
-const nastiaBasenameFile = "06-nastia.only.Nastia.json";
+const nastiaBasenameFile = "06-nastia.only_Nastia.json";
+const aiFullNameFile = aiFixture + ".AI.json";
 const literalMarkup = "<strong>literal tags inside metadata</strong>";
 const longValue = "long sidecar value ".repeat(96);
 const integerLexeme = "9007199254740993";
@@ -230,7 +231,7 @@ export async function verifyPortableSidecars(target, archive) {
       [invalidSchemaFixture + "_AI.json", JSON.stringify({ ...aiSidecar("invalid"), timespans: [] })],
       [aiFixture, webp],
       ["08-ai-only.AI.json", "{"],
-      [aiFixture + "_AI.json", JSON.stringify(aiSidecar("only-ai"))],
+      [aiFullNameFile, JSON.stringify(aiSidecar("only-ai"))],
     ]);
     await Promise.all(Array.from(files, ([name, data]) => writeFile(path.join(gallery, name), data)));
 
@@ -318,7 +319,7 @@ export async function verifyPortableSidecars(target, archive) {
       [pairFixture, { Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }],
       [nastiaFixture, { Nastia: nastiaBasenameFile }],
       [invalidSchemaFixture, {}],
-      [aiFixture, { AI: aiFixture + "_AI.json" }],
+      [aiFixture, { AI: aiFullNameFile }],
     ]) {
       const titles = Object.keys(expectedFiles);
       report.fixture = name;

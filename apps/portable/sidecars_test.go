@@ -110,6 +110,43 @@ func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
 	}
 }
 
+func TestSchemaSidecarsAcceptEveryDeclaredFilename(t *testing.T) {
+	cases := []struct {
+		want  sidecarSection
+		names []string
+	}{
+		{
+			want:  sidecarSection{ID: "ai", Title: "AI", JSON: aiFixture},
+			names: []string{"sample.AI.json", "sample.png_AI.json", "sample.png.AI.json", "sample_AI.json"},
+		},
+		{
+			want:  sidecarSection{ID: "nastia", Title: "Nastia", JSON: nastiaFixture},
+			names: []string{"sample.png_Nastia.json", "sample.Nastia.json", "sample.png.Nastia.json", "sample_Nastia.json"},
+		},
+	}
+	for _, tt := range cases {
+		for _, name := range tt.names {
+			t.Run(name, func(t *testing.T) {
+				g, item := stocked(t)
+				if err := os.WriteFile(filepath.Join(g.path, name), []byte(tt.want.JSON), 0600); err != nil {
+					t.Fatal(err)
+				}
+				response := testSchemaSidecarRequest(g, item)
+				if response.Code != http.StatusOK {
+					t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
+				}
+				var details struct{ Sidecars []sidecarSection }
+				if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
+					t.Fatal(err)
+				}
+				if len(details.Sidecars) != 1 || details.Sidecars[0] != tt.want {
+					t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestSchemaSidecarsUseFirstValidDeclaredFilename(t *testing.T) {
 	alternateAI := strings.Replace(aiFixture, `"version": "1"`, `"version": "2"`, 1)
 	alternateNastia := strings.Replace(nastiaFixture, "original.webp", "alternate.webp", 1)
@@ -164,9 +201,7 @@ func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
 		{"invalid UTF-8", "sample.png_AI.json", strings.Replace(aiFixture, "<b>text</b>", "\xff", 1)},
 		{"trailing JSON", "sample.png_AI.json", aiFixture + "{}"},
 		{"wrong schema", "sample.png_Nastia.json", aiFixture},
-		{"wrong name", "sample_Nastia.json", nastiaFixture},
-		{"basename pattern with extension", "sample.png.Nastia.json", nastiaFixture},
-		{"name pattern without extension", "sample_AI.json", aiFixture},
+		{"wrong separator", "sample.png-Nastia.json", nastiaFixture},
 		{"different media", "other.png_AI.json", aiFixture},
 		{"unknown suffix", "sample.png_unknown.json", aiFixture},
 		{"oversized", "sample.png_AI.json", aiFixture + strings.Repeat(" ", maxSidecarBytes)},

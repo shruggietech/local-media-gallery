@@ -12,9 +12,9 @@ collapsed section. Missing and invalid sidecars have no section.
   Discover new `<type>.schema.json` files without editing a registry.
 - Read ordered filenames from each schema's optional `x-sidecar.patterns`.
   Expand `<Name>` to the complete media filename and `<BaseName>` to the
-  filename with its last extension removed. For `photo.webp`, try
-  `photo.AI.json` then `photo.webp_AI.json` for AI, and
-  `photo.webp_Nastia.json` then `photo.Nastia.json` for Nastia.
+  filename with its last extension removed. AI and Nastia each support
+  both names with both dot and underscore separators. Try the four
+  combinations in each schema's declared order.
 - Use the first valid file for each schema. For a schema without naming
   annotations, keep the full media filename plus the schema-derived suffix.
   Validate against the bundled Draft 2020-12 definitions and keep validation

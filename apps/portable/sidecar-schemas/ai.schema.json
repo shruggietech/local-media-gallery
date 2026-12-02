@@ -4,7 +4,9 @@
     "x-sidecar": {
         "patterns": [
             "<BaseName>.AI.json",
-            "<Name>_AI.json"
+            "<Name>_AI.json",
+            "<Name>.AI.json",
+            "<BaseName>_AI.json"
         ]
     },
     "type": "object",

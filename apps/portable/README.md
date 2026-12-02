@@ -41,10 +41,10 @@ Viewer **Details** reads recognized JSON sidecars beside the active media
 file. For `photo.webp`, it tries these filenames in order and uses the
 first valid file for each schema.
 
-| Schema | First filename | Alternate filename |
-| --- | --- | --- |
-| AI | `photo.AI.json` | `photo.webp_AI.json` |
-| Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` |
+| Schema | First | Second | Third | Fourth |
+| --- | --- | --- | --- | --- |
+| AI | `photo.AI.json` | `photo.webp_AI.json` | `photo.webp.AI.json` | `photo_AI.json` |
+| Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` | `photo.webp.Nastia.json` | `photo_Nastia.json` |
 
 Each valid sidecar has a collapsed section for its raw JSON. The
 `photo.webp_meta.json` MakeIndex display is also available. Missing or
