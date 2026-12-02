@@ -33,11 +33,21 @@ export async function verifyWindowsExecutable(archive) {
   }, null, 2) + "\n");
 
   const copyright = copyrightFromNotice(await readFile(path.join(root, "NOTICE"), "utf8"));
-  process.stdout.write(nativePowerShell("verify-windows-metadata.ps1", [
-    "-Executable", executable, "-ExpectedVersion", build.version, "-ExpectedCopyright", copyright, "-EvidenceDirectory", evidence,
-  ]));
-  await writeFile(path.join(directory, "red.png"), image("#ff0000"), { flag: "wx" });
-  process.stdout.write(nativePowerShell("verify-windows-launch.ps1", [
-    "-Executable", executable, "-EvidenceDirectory", launchEvidence, "-ImageLaunches", "1",
-  ]));
+  const failures = [];
+  try {
+    process.stdout.write(nativePowerShell("verify-windows-metadata.ps1", [
+      "-Executable", executable, "-ExpectedVersion", build.version, "-ExpectedCopyright", copyright, "-EvidenceDirectory", evidence,
+    ]));
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    await writeFile(path.join(directory, "red.png"), image("#ff0000"), { flag: "wx" });
+    process.stdout.write(nativePowerShell("verify-windows-launch.ps1", [
+      "-Executable", executable, "-EvidenceDirectory", launchEvidence, "-ImageLaunches", "1",
+    ]));
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length) throw new AggregateError(failures, "Windows metadata or normal launch verification failed");
 }

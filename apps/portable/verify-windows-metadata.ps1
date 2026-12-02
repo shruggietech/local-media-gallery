@@ -29,8 +29,8 @@ $explorer = $null
 $dialog = $null
 
 function Initialize-Desktop {
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
-    Add-Type @'
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, Accessibility
+    Add-Type -ReferencedAssemblies ([Accessibility.IAccessible].Assembly.Location) -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
@@ -45,6 +45,8 @@ public static class MetadataDesktop {
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint first, uint second, bool attach);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string name);
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, uint objectId, ref Guid interfaceId, out Accessibility.IAccessible result);
 
     public static bool Focus(IntPtr window) {
         uint current = GetCurrentThreadId();
@@ -62,6 +64,30 @@ public static class MetadataDesktop {
         var point = new Point { x = x, y = y };
         if (GetForegroundWindow() != window || GetAncestor(WindowFromPoint(point), 2) != window || !SetCursorPos(x, y))
             throw new InvalidOperationException("The intended Explorer window did not own the foreground and pointer target.");
+    }
+
+    public static bool SelectDetails(IntPtr dialog) {
+        if (GetForegroundWindow() != dialog) return false;
+        var nativeTabs = FindWindowEx(dialog, IntPtr.Zero, "SysTabControl32", null);
+        if (nativeTabs == IntPtr.Zero) return false;
+        var interfaceId = typeof(Accessibility.IAccessible).GUID;
+        Accessibility.IAccessible tabs;
+        // OBJID_CLIENT exposes the native tab captions as IAccessible children.
+        if (AccessibleObjectFromWindow(nativeTabs, 0xfffffffc, ref interfaceId, out tabs) != 0 || tabs == null)
+            return false;
+        try {
+            for (int id = 1; id <= tabs.accChildCount; id++) {
+                string name = tabs.get_accName(id);
+                if (name == null || !String.Equals(name.Replace("&", "").Trim(), "Details", StringComparison.OrdinalIgnoreCase)) continue;
+                int state = Convert.ToInt32(tabs.get_accState(id));
+                const int selected = 2;
+                if ((state & selected) == 0) tabs.accDoDefaultAction(id);
+                return (Convert.ToInt32(tabs.get_accState(id)) & selected) != 0;
+            }
+            return false;
+        } finally {
+            Marshal.ReleaseComObject(tabs);
+        }
     }
 }
 '@
@@ -122,8 +148,10 @@ function Get-VisibleText($Root) {
 
 function Observe-Hover($Root, $Item, $Window) {
     $point = Wait-For 'a hover point for the extracted executable' {
-        $clickable = [Windows.Point]::new(0, 0)
-        if ($Item.TryGetClickablePoint([ref]$clickable)) { return $clickable }
+        $row = $Item.Current.BoundingRectangle
+        if ($row.IsEmpty -or $row.Width -lt 4 -or $row.Height -lt 4) { return }
+        # In Explorer's Details view the clickable item spans all columns. Hover the filename cell.
+        return [Windows.Point]::new($row.Left + [Math]::Min(32, $row.Width / 4), $row.Top + $row.Height / 2)
     }
     [MetadataDesktop]::Hover($Window, [int]$point.X, [int]$point.Y)
     $hover = $report.explorer.hover
@@ -175,14 +203,8 @@ function Find-DetailsRow($Entries, [string]$Label, [string[]]$Expected) {
 }
 
 function Observe-Details($Dialog, $Expected) {
-    $tab = Wait-For 'the Properties Details tab' {
-        Find-Descendants $Dialog ([Windows.Automation.AutomationElement]::NameProperty) 'Details' |
-            Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem -and !$_.Current.IsOffscreen } |
-            Select-Object -First 1
-    }
-    $tabPattern = $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
-    $tabPattern.Select()
-    $null = Wait-For 'the selected Details tab' { $tabPattern.Current.IsSelected }
+    $hwnd = [IntPtr]$Dialog.Current.NativeWindowHandle
+    $null = Wait-For 'the selected native Properties Details tab' { [MetadataDesktop]::SelectDetails($hwnd) }
     $list = Wait-For 'the Details properties list' {
         $native = Find-Descendants $Dialog ([Windows.Automation.AutomationElement]::ClassNameProperty) 'SysListView32' |
             Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
