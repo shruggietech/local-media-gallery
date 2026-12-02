@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://localmedia.gallery/schemas/v0.4.4/release-record.schema.json",
+  "x-release-version": "0.4.4",
+  "title": "Published portable gallery release",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formatVersion",
+    "product",
+    "state",
+    "repository",
+    "version",
+    "previousVersion",
+    "source",
+    "artifacts",
+    "documentation",
+    "qualification",
+    "candidateId",
+    "publication"
+  ],
+  "properties": {
+    "formatVersion": {
+      "const": 2
+    },
+    "product": {
+      "const": "local-media-gallery"
+    },
+    "state": {
+      "const": "published"
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)[.](0|[1-9]\\d*)[.](0|[1-9]\\d*)$"
+    },
+    "previousVersion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "sha256"
+      ],
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/package"
+          },
+          {
+            "$ref": "#/$defs/checksums"
+          }
+        ]
+      }
+    },
+    "documentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "snapshotSha256",
+        "retainedSha256",
+        "schemaSha256",
+        "reviewSha256"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^v"
+        },
+        "snapshotSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "retainedSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "schemaSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reviewSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "qualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "workflow",
+        "jobs"
+      ],
+      "properties": {
+        "runId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "workflow": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runAttempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "jobs": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "id"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      }
+    },
+    "candidateId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tag",
+        "sourceRevision",
+        "publishedAt",
+        "htmlUrl",
+        "repository",
+        "assets"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^v"
+        },
+        "sourceRevision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "htmlUrl": {
+          "type": "string",
+          "pattern": "^https://github[.]com/"
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assets": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "bytes",
+              "sha256",
+              "url",
+              "id"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]+$"
+              },
+              "bytes": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,19}$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://github[.]com/"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "bytes",
+        "sha256",
+        "url",
+        "role",
+        "platform",
+        "architecture",
+        "edition",
+        "format"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "bytes": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://github[.]com/"
+        },
+        "role": {
+          "const": "package"
+        },
+        "platform": {
+          "enum": [
+            "windows",
+            "linux"
+          ]
+        },
+        "architecture": {
+          "const": "x86_64"
+        },
+        "edition": {
+          "const": "portable"
+        },
+        "format": {
+          "enum": [
+            "zip",
+            "tar.gz"
+          ]
+        }
+      }
+    },
+    "checksums": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "bytes",
+        "sha256",
+        "url",
+        "role",
+        "format"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._-]+$"
+        },
+        "bytes": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://github[.]com/"
+        },
+        "role": {
+          "const": "checksums"
+        },
+        "format": {
+          "const": "txt"
+        },
+        "platform": {
+          "type": "null"
+        },
+        "architecture": {
+          "type": "null"
+        },
+        "edition": {
+          "type": "null"
+        }
+      }
+    }
+  }
+}

@@ -10,8 +10,11 @@ display or play.
 | Windows x64 | In File Explorer, use **Extract All** on the ZIP. It contains one file. Double-click **LocalMediaGallery.exe**. Windows may show a trust prompt for an unsigned executable. |
 | Linux x64 | Extract the tar.gz and run its only file, `./LocalMediaGallery`, in a desktop session. A supported browser must be on the executable search path. |
 
+Check the Windows executable’s version in **Properties → Details** in File
+Explorer. On Linux, run `./LocalMediaGallery --version`.
+
 Place the executable alongside the media. Automatic launch prioritizes the
-[recognized media subfolders](../../docs/v0.4.3/gallery-lifecycle.md#open-a-folder).
+[recognized media subfolders](../../docs/v0.4.4/gallery-lifecycle.md#open-a-folder).
 If none are present, it scans the executable directory. Choose **Open folder**
 in the toolbar to scan an entire folder. **Folder path** accepts a path directly
 if the native picker is unavailable.

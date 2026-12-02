@@ -2,7 +2,7 @@
 
 ## Current workflow
 
-Read the [constitution](.specify/memory/constitution.md) and the [v0.4.3 product documentation](docs/v0.4.3/index.md). The current viewer is a Go executable with an embedded browser interface. Windows x64 and Linux x64 are the portable release targets. Keep public behavior in the versioned guide and implementation plans in `specs/`.
+Read the [constitution](.specify/memory/constitution.md) and the [v0.4.4 product documentation](docs/v0.4.4/index.md). The current viewer is a Go executable with an embedded browser interface. Windows x64 and Linux x64 are the portable release targets. Keep public behavior in the versioned guide and implementation plans in `specs/`.
 
 Use [GitHub Issues](https://github.com/shruggietech/local-media-gallery/issues), milestones, and the [repository Project](https://github.com/orgs/shruggietech/projects/8) for tracking. Check existing issues before opening one. Include the version or commit, operating system, architecture, browser, reproduction steps, and the observed result. Remove private media, paths, and session URLs. Use [private vulnerability reporting](SECURITY.md) for security findings.
 
@@ -20,7 +20,7 @@ npm run check:docs
 
 Use `npm run build:site`, `npm run check:site`, and `npm run test:site` for the website. Its rendered checks use the pinned browser.
 
-Run interactive qualification only on an isolated runner. Hosted Windows verifies ZIP extraction, build identity, and the extracted executable's startup scan. Hosted Ubuntu 24.04 verifies the executable-only archive, offline notices, folder discovery, browser playback, and the standalone gallery window. Record preparation, qualification, and combined times separately. The advisory target is 660 seconds, the hard limit is 900 seconds, and the finalization reserve is fifteen seconds. See [verification and compatibility](docs/v0.4.3/verification-and-compatibility.md).
+Run interactive qualification only on an isolated runner. Hosted Windows verifies ZIP extraction, build identity, File Explorer metadata, and the extracted executable's startup scan. Hosted Ubuntu 24.04 verifies the executable-only archive, offline notices, folder discovery, browser playback, and the standalone gallery window. Record preparation, qualification, and combined times separately. The advisory target is 660 seconds, the hard limit is 900 seconds, and the finalization reserve is fifteen seconds. See [verification and compatibility](docs/v0.4.4/verification-and-compatibility.md).
 
 ## Style and provenance
 
