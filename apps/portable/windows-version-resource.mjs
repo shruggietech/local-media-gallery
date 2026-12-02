@@ -57,7 +57,7 @@ function versionInfo(version, copyright, executable) {
   fields.forEach((field, index) => fixed.writeUInt32LE(field, index * 4));
 
   const strings = {
-    FileDescription: "Portable viewer for local photos, animated images, and videos",
+    FileDescription: "Local photo and video viewer",
     FileVersion: version,
     InternalName: executable.replace(/\.exe$/i, ""),
     LegalCopyright: copyright,

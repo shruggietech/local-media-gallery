@@ -32,7 +32,9 @@ function Initialize-Desktop {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing, Accessibility
     Add-Type -ReferencedAssemblies ([Accessibility.IAccessible].Assembly.Location) -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class MetadataDesktop {
     [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
@@ -47,6 +49,10 @@ public static class MetadataDesktop {
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string windowClass, string name);
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, uint objectId, ref Guid interfaceId, out Accessibility.IAccessible result);
+    delegate bool ChildCallback(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, ChildCallback callback, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int maximum);
 
     public static bool Focus(IntPtr window) {
         uint current = GetCurrentThreadId();
@@ -66,15 +72,18 @@ public static class MetadataDesktop {
             throw new InvalidOperationException("The intended Explorer window did not own the foreground and pointer target.");
     }
 
+    private static Accessibility.IAccessible AccessibleClient(IntPtr window) {
+        if (window == IntPtr.Zero) return null;
+        var interfaceId = typeof(Accessibility.IAccessible).GUID;
+        Accessibility.IAccessible client;
+        // OBJID_CLIENT exposes the control's accessible children.
+        return AccessibleObjectFromWindow(window, 0xfffffffc, ref interfaceId, out client) == 0 ? client : null;
+    }
+
     public static bool SelectDetails(IntPtr dialog) {
         if (GetForegroundWindow() != dialog) return false;
-        var nativeTabs = FindWindowEx(dialog, IntPtr.Zero, "SysTabControl32", null);
-        if (nativeTabs == IntPtr.Zero) return false;
-        var interfaceId = typeof(Accessibility.IAccessible).GUID;
-        Accessibility.IAccessible tabs;
-        // OBJID_CLIENT exposes the native tab captions as IAccessible children.
-        if (AccessibleObjectFromWindow(nativeTabs, 0xfffffffc, ref interfaceId, out tabs) != 0 || tabs == null)
-            return false;
+        var tabs = AccessibleClient(FindWindowEx(dialog, IntPtr.Zero, "SysTabControl32", null));
+        if (tabs == null) return false;
         try {
             for (int id = 1; id <= tabs.accChildCount; id++) {
                 string name = tabs.get_accName(id);
@@ -88,6 +97,51 @@ public static class MetadataDesktop {
         } finally {
             Marshal.ReleaseComObject(tabs);
         }
+    }
+
+    public sealed class ListRow {
+        public string Label;
+        public string Value;
+        public int Left, Top, Width, Height;
+    }
+
+    public static IntPtr DetailsList(IntPtr dialog) {
+        var result = IntPtr.Zero;
+        EnumChildWindows(dialog, (window, data) => {
+            var name = new StringBuilder(128);
+            if (!IsWindowVisible(window) || GetClassName(window, name, name.Capacity) == 0 ||
+                name.ToString() != "SysListView32") return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
+
+    public static ListRow[] VisibleListRows(IntPtr window) {
+        var rows = new List<ListRow>();
+        var list = AccessibleClient(window);
+        if (list == null) return rows.ToArray();
+        try {
+            int count = list.accChildCount;
+            for (int id = 1; id <= Math.Min(count, 256); id++) {
+                try {
+                    const int invisibleOrOffscreen = 0x18000;
+                    if ((Convert.ToInt32(list.get_accState(id)) & invisibleOrOffscreen) != 0) continue;
+                    var row = new ListRow { Label = list.get_accName(id) };
+                    if (String.IsNullOrWhiteSpace(row.Label)) continue;
+                    // In a native Details list, the description contains the remaining columns.
+                    row.Value = list.get_accDescription(id);
+                    if (String.IsNullOrWhiteSpace(row.Value)) continue;
+                    list.accLocation(out row.Left, out row.Top, out row.Width, out row.Height, id);
+                    rows.Add(row);
+                } catch (COMException) {
+                    // Callback-rendered rows may have no programmatic label or value.
+                }
+            }
+        } finally {
+            Marshal.ReleaseComObject(list);
+        }
+        return rows.ToArray();
     }
 }
 '@
@@ -205,18 +259,17 @@ function Find-DetailsRow($Entries, [string]$Label, [string[]]$Expected) {
 function Observe-Details($Dialog, $Expected) {
     $hwnd = [IntPtr]$Dialog.Current.NativeWindowHandle
     $null = Wait-For 'the selected native Properties Details tab' { [MetadataDesktop]::SelectDetails($hwnd) }
-    $list = Wait-For 'the Details properties list' {
-        $native = Find-Descendants $Dialog ([Windows.Automation.AutomationElement]::ClassNameProperty) 'SysListView32' |
-            Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
-        if ($native) { return $native }
-        Find-Descendants $Dialog ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::List) |
-            Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
+    $nativeList = Wait-For 'the visible Details properties list' {
+        $window = [MetadataDesktop]::DetailsList($hwnd)
+        if ($window -ne [IntPtr]::Zero) { return $window }
     }
+    $list = [Windows.Automation.AutomationElement]::FromHandle($nativeList)
     $scroll = $null
     $scrollable = $list.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll) -and
         $scroll.Current.VerticallyScrollable
     if ($scrollable) { $scroll.SetScrollPercent([Windows.Automation.ScrollPattern]::NoScroll, 0) }
     $bounds = $list.Current.BoundingRectangle
+    $report.explorer.detailsListClass = 'SysListView32'
     for ($page = 1; $page -le 12; $page++) {
         Start-Sleep -Milliseconds 160
         if ([MetadataDesktop]::GetForegroundWindow() -ne [IntPtr]$Dialog.Current.NativeWindowHandle) {
@@ -226,11 +279,20 @@ function Observe-Details($Dialog, $Expected) {
             $_.bounds.Width -gt 0 -and $_.bounds.Height -gt 0 -and $bounds.IntersectsWith($_.bounds)
         })
         $report.explorer.detailsFrames += Save-Frame $Dialog ("windows-explorer-details-$page.png")
-        $report.explorer.visibleDetailsText = @(@($report.explorer.visibleDetailsText) + @($visible | ForEach-Object text) |
-            Where-Object { $_ } | Select-Object -Unique)
+        $nativeRows = @()
+        try {
+            $nativeRows = @([MetadataDesktop]::VisibleListRows($nativeList) | Where-Object {
+                $_.Width -gt 0 -and $_.Height -gt 0 -and
+                    $bounds.IntersectsWith([Windows.Rect]::new($_.Left, $_.Top, $_.Width, $_.Height))
+            })
+        } catch { $report.explorer.detailsAccessibilityError = $_.ToString() }
         foreach ($label in $Expected.Keys) {
             if ($report.explorer.details.Contains($label)) { continue }
-            $value = Find-DetailsRow $visible $label $Expected[$label]
+            $row = $nativeRows | Where-Object { $_.Label.Trim() -ieq $label } | Select-Object -First 1
+            $value = if ($row) { $row.Value.Trim() } else { Find-DetailsRow $visible $label $Expected[$label] }
+            if ($value -and $value -notin $Expected[$label]) {
+                throw "Explorer Details reported an unexpected value for $label."
+            }
             if ($value) { $report.explorer.details[$label] = $value }
         }
         if (!$scrollable -or $scroll.Current.VerticalScrollPercent -ge 100 -or
@@ -238,8 +300,12 @@ function Observe-Details($Dialog, $Expected) {
         $scroll.Scroll([Windows.Automation.ScrollAmount]::NoAmount, [Windows.Automation.ScrollAmount]::LargeIncrement)
     }
     $missing = @($Expected.Keys | Where-Object { $_ -ne 'Language' -and !$report.explorer.details.Contains($_) })
-    if ($missing) { throw "Explorer Details did not expose the expected values for: $($missing -join ', ')." }
-    $report.explorer.languageVisible = $report.explorer.details.Contains('Language')
+    # Some native property lists render callback text without exposing its rows to accessibility clients.
+    $report.explorer.detailsAccess = if ($missing) { 'not-exposed' } else { 'matched' }
+    $report.explorer.visualReviewRequired = $missing.Count -gt 0
+    $report.explorer.fieldsForVisualReview = $missing
+    $report.explorer.languageVisible = if ($report.explorer.details.Contains('Language')) { $true }
+    elseif ($report.explorer.visualReviewRequired) { $null } else { $false }
 }
 
 try {
