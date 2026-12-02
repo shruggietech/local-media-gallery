@@ -55,6 +55,9 @@ func main() {
 }
 
 func run(folder string, noOpen, preferMediaDirs bool) error {
+	if _, err := bundledSidecarSchemas(); err != nil {
+		return fmt.Errorf("load bundled sidecar schemas: %w", err)
+	}
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		return err

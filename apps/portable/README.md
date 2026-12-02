@@ -35,6 +35,33 @@ Read or save license notices from **Settings**. The release's
 version, source revision and digests in `evidence-<target>-build.json`
 beside the archive.
 
+## Schema sidecars
+
+Viewer **Details** reads recognized JSON sidecars beside the active media
+file. For `photo.webp`, it tries these filenames in order and uses the
+first valid file for each schema.
+
+| Schema | First | Second | Third | Fourth |
+| --- | --- | --- | --- | --- |
+| AI | `photo.AI.json` | `photo.webp_AI.json` | `photo.webp.AI.json` | `photo_AI.json` |
+| Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` | `photo.webp.Nastia.json` | `photo_Nastia.json` |
+
+Each valid sidecar has a collapsed section for its raw JSON. The
+`photo.webp_meta.json` MakeIndex display is also available. Missing or
+invalid sidecars have no section. The viewer reads the original files in
+place, with a 16 MiB limit per sidecar.
+
+To enroll another format, add a Draft 2020-12 `<type>.schema.json` file to
+[`sidecar-schemas/`](sidecar-schemas/). Use a lowercase type containing
+letters, digits, or hyphen-separated words. The package build embeds every
+matching schema. Add an optional `x-sidecar` object with a `patterns` array
+to declare the adjacent filenames in lookup order. `<Name>` is the full
+media filename, including its extension. `<BaseName>` drops only the final
+extension. A schema without this annotation uses
+`<Name>_<type>.json` with lowercase, initial-capital, and uppercase type
+suffixes. The optional schema `title` sets the section label. Schema
+references resolve within the bundled directory.
+
 ## Maintainer commands
 
 Run `npm ci` and `node apps/portable/build.mjs native` on the target host

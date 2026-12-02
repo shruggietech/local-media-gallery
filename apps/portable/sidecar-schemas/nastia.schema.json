@@ -1,0 +1,470 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Nastia.ai mediaasset metadata schema (unofficial).",
+    "x-sidecar": {
+        "patterns": [
+            "<Name>_Nastia.json",
+            "<BaseName>.Nastia.json",
+            "<Name>.Nastia.json",
+            "<BaseName>_Nastia.json"
+        ]
+    },
+    "type": "object",
+    "$defs": {
+        "UUID": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 36,
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+        },
+        "NullableUUID": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/UUID"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "DateTime": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "NullableDateTime": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/DateTime"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "UnixMilliseconds": {
+            "type": "integer",
+            "description": "Unix timestamp in milliseconds."
+        },
+        "HTTPSUri": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://"
+        },
+        "AspectRatio": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*:[1-9][0-9]*$"
+        },
+        "PositiveInteger": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "NonNegativeInteger": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "PositiveNumber": {
+            "type": "number",
+            "exclusiveMinimum": 0
+        }
+    },
+    "properties": {
+        "DetailedInfo": {
+            "type": "object",
+            "properties": {
+                "XAmzMeta": {
+                    "oneOf": [
+                        {
+                            "type": "null"
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "sampler_name": {
+                                    "type": "string"
+                                },
+                                "seed": {
+                                    "type": "integer"
+                                },
+                                "prompt": {
+                                    "type": "string"
+                                },
+                                "steps": {
+                                    "$ref": "#/$defs/PositiveInteger"
+                                },
+                                "cfg_scale": {
+                                    "type": "number"
+                                }
+                            },
+                            "required": [
+                                "sampler_name",
+                                "seed",
+                                "prompt",
+                                "steps",
+                                "cfg_scale"
+                            ]
+                        }
+                    ]
+                },
+                "GenerationRequest": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "timestamp": {
+                                    "$ref": "#/$defs/DateTime"
+                                },
+                                "queued_at": {
+                                    "$ref": "#/$defs/NullableDateTime"
+                                },
+                                "estimated_end_of_queue": {
+                                    "$ref": "#/$defs/NullableDateTime"
+                                },
+                                "done_at": {
+                                    "$ref": "#/$defs/NullableDateTime"
+                                },
+                                "status": {
+                                    "type": "string"
+                                },
+                                "companion_id": {
+                                    "$ref": "#/$defs/UUID"
+                                },
+                                "generating_at": {
+                                    "$ref": "#/$defs/NullableDateTime"
+                                },
+                                "estimated_end_of_generation": {
+                                    "$ref": "#/$defs/NullableDateTime"
+                                },
+                                "settings": {
+                                    "type": "object",
+                                    "properties": {
+                                        "sampler_name": {
+                                            "type": "string"
+                                        },
+                                        "upscale": {
+                                            "type": "boolean"
+                                        },
+                                        "face_detailer": {
+                                            "type": "boolean"
+                                        },
+                                        "n_iter": {
+                                            "$ref": "#/$defs/PositiveInteger"
+                                        },
+                                        "hr_sampler_name": {
+                                            "type": "string"
+                                        },
+                                        "negative_prompt": {
+                                            "type": "string"
+                                        },
+                                        "generated_lineage": {
+                                            "type": "boolean"
+                                        },
+                                        "pre_negative_prompt": {
+                                            "type": "string"
+                                        },
+                                        "steps": {
+                                            "$ref": "#/$defs/PositiveInteger"
+                                        },
+                                        "aspect_ratio": {
+                                            "$ref": "#/$defs/AspectRatio"
+                                        },
+                                        "do_not_save_grid": {
+                                            "type": "boolean"
+                                        },
+                                        "chipTagGroupsState_negative": {
+                                            "type": "object",
+                                            "properties": {
+                                                "timestamp": {
+                                                    "$ref": "#/$defs/UnixMilliseconds"
+                                                },
+                                                "companionId": {
+                                                    "$ref": "#/$defs/NullableUUID"
+                                                },
+                                                "expandedGroups": {
+                                                    "type": "object",
+                                                    "properties": {},
+                                                    "required": []
+                                                },
+                                                "valueSnapshot": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "timestamp",
+                                                "companionId",
+                                                "valueSnapshot",
+                                                "expandedGroups"
+                                            ]
+                                        },
+                                        "enable_hr": {
+                                            "type": "boolean"
+                                        },
+                                        "hr_scale": {
+                                            "type": "number"
+                                        },
+                                        "_charged_tokens": {
+                                            "$ref": "#/$defs/NonNegativeInteger"
+                                        },
+                                        "restore_faces": {
+                                            "type": "boolean"
+                                        },
+                                        "mask_image": {
+                                            "type": "string"
+                                        },
+                                        "seed": {
+                                            "type": "integer"
+                                        },
+                                        "model": {
+                                            "type": "string"
+                                        },
+                                        "_failure_refunded": {
+                                            "type": "string"
+                                        },
+                                        "highres": {
+                                            "type": "boolean"
+                                        },
+                                        "aetherlab": {
+                                            "type": "object",
+                                            "properties": {
+                                                "review": {
+                                                    "type": "integer"
+                                                },
+                                                "attempts": {
+                                                    "type": "integer"
+                                                },
+                                                "pending_since": {
+                                                    "type": "null"
+                                                },
+                                                "checked_at": {
+                                                    "$ref": "#/$defs/DateTime"
+                                                },
+                                                "claimed_at": {
+                                                    "$ref": "#/$defs/DateTime"
+                                                },
+                                                "blocked": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "review",
+                                                "attempts",
+                                                "pending_since",
+                                                "checked_at",
+                                                "claimed_at",
+                                                "blocked"
+                                            ]
+                                        },
+                                        "source_prompt": {
+                                            "type": "string"
+                                        },
+                                        "pre_prompt": {
+                                            "type": "string"
+                                        },
+                                        "height": {
+                                            "$ref": "#/$defs/PositiveInteger"
+                                        },
+                                        "prompt": {
+                                            "type": "string"
+                                        },
+                                        "source_image_id": {
+                                            "type": "string"
+                                        },
+                                        "chipTagGroupsState_positive": {
+                                            "type": "object",
+                                            "properties": {
+                                                "timestamp": {
+                                                    "$ref": "#/$defs/UnixMilliseconds"
+                                                },
+                                                "companionId": {
+                                                    "$ref": "#/$defs/NullableUUID"
+                                                },
+                                                "expandedGroups": {
+                                                    "type": "object",
+                                                    "properties": {},
+                                                    "required": []
+                                                },
+                                                "valueSnapshot": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "timestamp",
+                                                "companionId",
+                                                "valueSnapshot",
+                                                "expandedGroups"
+                                            ]
+                                        },
+                                        "do_not_save_samples": {
+                                            "type": "boolean"
+                                        },
+                                        "pose_reference": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "null"
+                                                },
+                                                {
+                                                    "type": "string"
+                                                }
+                                            ]
+                                        },
+                                        "companion_name": {
+                                            "type": "string"
+                                        },
+                                        "_failure_reason": {
+                                            "type": "string"
+                                        },
+                                        "hr_upscaler": {
+                                            "type": "string"
+                                        },
+                                        "generated_lineage_v": {
+                                            "type": "integer"
+                                        },
+                                        "face_reference": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "null"
+                                                },
+                                                {
+                                                    "type": "string"
+                                                }
+                                            ]
+                                        },
+                                        "_chat_message_id": {
+                                            "$ref": "#/$defs/UUID"
+                                        },
+                                        "width": {
+                                            "$ref": "#/$defs/PositiveNumber"
+                                        },
+                                        "_chat_conversation_id": {
+                                            "$ref": "#/$defs/UUID"
+                                        },
+                                        "denoise": {
+                                            "type": "number"
+                                        },
+                                        "cfg_scale": {
+                                            "type": "number"
+                                        }
+                                    },
+                                    "required": []
+                                }
+                            },
+                            "required": [
+                                "timestamp",
+                                "queued_at",
+                                "estimated_end_of_queue",
+                                "done_at",
+                                "status",
+                                "companion_id",
+                                "generating_at",
+                                "estimated_end_of_generation",
+                                "settings"
+                            ]
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "ImageOverview": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "generation_request_id": {
+                                    "$ref": "#/$defs/NullableUUID"
+                                },
+                                "url": {
+                                    "$ref": "#/$defs/HTTPSUri"
+                                },
+                                "description": {
+                                    "type": "null"
+                                },
+                                "isNSFW": {
+                                    "type": "boolean"
+                                },
+                                "isPublic": {
+                                    "type": "boolean"
+                                },
+                                "id": {
+                                    "$ref": "#/$defs/UUID"
+                                },
+                                "profile_id": {
+                                    "$ref": "#/$defs/UUID"
+                                },
+                                "title": {
+                                    "type": "null"
+                                }
+                            },
+                            "required": [
+                                "generation_request_id",
+                                "url",
+                                "description",
+                                "isNSFW",
+                                "isPublic",
+                                "id",
+                                "profile_id",
+                                "title"
+                            ]
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "XAmzMeta",
+                "GenerationRequest",
+                "ImageOverview"
+            ]
+        },
+        "BasicInfo": {
+            "type": "object",
+            "properties": {
+                "Id": {
+                    "$ref": "#/$defs/UUID"
+                },
+                "IsLiked": {
+                    "type": "boolean"
+                },
+                "FileName": {
+                    "type": "string",
+                    "pattern": "\\.webp$"
+                },
+                "Url": {
+                    "$ref": "#/$defs/HTTPSUri"
+                },
+                "IsReference": {
+                    "type": "boolean"
+                },
+                "Extension": {
+                    "const": "webp"
+                },
+                "IsReady": {
+                    "type": "boolean"
+                },
+                "CreatedAt": {
+                    "$ref": "#/$defs/DateTime"
+                },
+                "CompanionId": {
+                    "$ref": "#/$defs/UUID"
+                }
+            },
+            "required": [
+                "Id",
+                "IsLiked",
+                "FileName",
+                "Url",
+                "IsReference",
+                "Extension",
+                "IsReady",
+                "CreatedAt",
+                "CompanionId"
+            ]
+        }
+    },
+    "required": [
+        "BasicInfo",
+        "DetailedInfo"
+    ]
+}

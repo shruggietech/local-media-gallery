@@ -36,7 +36,7 @@ function canSeekWithin(video: HTMLVideoElement) {
 const maxHighlightedJsonLength = 256 * 1024;
 const maxHighlightedJsonTokens = 4000;
 
-function highlightExifToolJson(source: string): ReactNode {
+function highlightJson(source: string): ReactNode {
   // Large or dense records keep their entire text without creating an oversized DOM.
   if (source.length > maxHighlightedJsonLength) return source;
 
@@ -70,26 +70,26 @@ function highlightExifToolJson(source: string): ReactNode {
   return content;
 }
 
-function ExifToolDetails({ source }: { source: string }) {
+function JsonDetails({ title, label = title, source }: { title: string; label?: string; source: string }) {
   const [viewed, setViewed] = useState(false);
-  const content = useMemo(() => viewed ? highlightExifToolJson(source) : source, [source, viewed]);
+  const content = useMemo(() => viewed ? highlightJson(source) : null, [source, viewed]);
   return <details className="viewer-advanced" onToggle={event => {
     if (event.currentTarget.open) setViewed(true);
   }}>
-    <summary>Advanced</summary>
-    <pre role="region" aria-label="ExifTool JSON" tabIndex={0} onKeyDown={event => {
+    <summary>{title}</summary>
+    <pre role="region" aria-label={`${label} JSON`} tabIndex={0} onKeyDown={event => {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") event.stopPropagation();
     }}>{content}</pre>
   </details>;
 }
 
 function MediaDetails({ asset }: { asset: Asset }) {
-  const [sidecar, setSidecar] = useState<SidecarDetails>();
+  const [metadata, setMetadata] = useState<SidecarDetails>();
   const { generation, id, revision } = asset;
   useEffect(() => {
     const controller = new AbortController();
     void api.metadata({ generation, id, revision }, controller.signal).then(details => {
-      if (!controller.signal.aborted) setSidecar(details);
+      if (!controller.signal.aborted) setMetadata(details);
     }).catch(() => {});
     return () => controller.abort();
   }, [generation, id, revision]);
@@ -97,14 +97,15 @@ function MediaDetails({ asset }: { asset: Asset }) {
   return <>
     <dl>
       <dt>Path</dt><dd>{asset.path}</dd>
-      {sidecar && <><dt>Original filename</dt><dd>{sidecar.originalFilename}</dd></>}
+      {metadata?.originalFilename && <><dt>Original filename</dt><dd>{metadata.originalFilename}</dd></>}
       <dt>Type</dt><dd>{asset.ext.toUpperCase()}</dd>
       {asset.w > 0 && <><dt>Dimensions</dt><dd>{asset.w} × {asset.h}</dd></>}
       {asset.kind === 1 && asset.dur > 0 && <><dt>Duration</dt><dd>{fmtDur(asset.dur)}</dd></>}
       <dt>Size</dt><dd>{fmtSize(asset.size)}</dd>
       <dt>Modified</dt><dd>{fmtDateTime(asset.mtime)}</dd>
     </dl>
-    {sidecar?.exifTool && <ExifToolDetails source={sidecar.exifTool} />}
+    {metadata?.exifTool && <JsonDetails title="Advanced" label="ExifTool" source={metadata.exifTool} />}
+    {metadata?.sidecars?.map(({ id, title, json }) => <JsonDetails key={id} title={title} source={json} />)}
   </>;
 }
 

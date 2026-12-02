@@ -116,6 +116,7 @@ export async function build(selected) {
   for (const file of await readdir(app)) {
     if (file.endsWith(".go") || file === "go.mod" || file === "go.sum") await copyFile(path.join(app, file), path.join(staging, file));
   }
+  await cp(path.join(app, "sidecar-schemas"), path.join(staging, "sidecar-schemas"), { recursive: true });
   await cp(path.join(web, "out"), path.join(staging, "ui", "dist"), { recursive: true });
   const buildEnv = { ...process.env, CGO_ENABLED: "0" };
   process.stdout.write(command(go, ["test", "-mod=readonly", "./..."], { cwd: staging, env: buildEnv }));
