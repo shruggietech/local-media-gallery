@@ -10,6 +10,12 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
   Nastia and AI sidecars. The build discovers supported sidecar schemas
   from the embedded schema directory.
 
+### Changed
+
+- Viewer actions sit beside the filename. Media navigation stays centered under
+  the asset when Details is open, and the 10-second seek buttons sit below the
+  video, separate from gallery navigation.
+
 ## [0.4.4]
 
 ### Added

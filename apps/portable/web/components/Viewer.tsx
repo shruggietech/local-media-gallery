@@ -194,45 +194,7 @@ export default function Viewer({
       }
     }}>
     <header className="viewer-bar">
-      <strong className="viewer-name" id="viewer-title">{asset.name}</strong>
-    </header>
-    <div className={info ? "viewer-body viewer-body--with-details" : "viewer-body"}>
-      <div className="viewer-stage" ref={stageRef} tabIndex={zoomedIn ? 0 : undefined}
-        role={zoomedIn ? "region" : undefined} aria-label={zoomedIn ? "Zoomed media" : undefined}>
-        {media.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
-          : isVideo ? <video className={mediaClass} style={mediaStyle} key={key} ref={videoRef} controls autoPlay playsInline src={mediaUrl(asset)}
-            loop={repeatShortVideos && media.shortVideo}
-            onError={markFailed}
-            onDurationChange={e => syncVideoState(e.currentTarget)}
-            onProgress={e => syncVideoState(e.currentTarget)}
-            onCanPlay={e => syncVideoState(e.currentTarget)}
-            onLoadedMetadata={e => {
-              const v = e.currentTarget;
-              syncVideoState(v);
-              facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
-            }} />
-          : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
-            onError={markFailed} onLoad={e => {
-              const img = e.currentTarget;
-              facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
-            }} />}
-      </div>
-      <aside className="viewer-info" id="viewer-details" aria-label="Media details" tabIndex={0} hidden={!info}>
-        {info && <MediaDetails key={key} asset={asset} />}
-      </aside>
-    </div>
-    <footer className="viewer-controls">
-      <div className="viewer-group" role="group" aria-label="Media navigation">
-        <IconButton label="Previous" title="Previous" aria-disabled={!previous} icon={<Icon name="left" />} onClick={previous} />
-        <span className="viewer-position mono" aria-live="polite">{position} / {count}</span>
-        <IconButton label="Next" title="Next" aria-disabled={!next} icon={<Icon name="right" />} onClick={next} />
-      </div>
-      {isVideo && <div className="viewer-group" role="group" aria-label="Video seeking">
-        <IconButton label="Back 10 seconds" title="Back 10 seconds" disabled={!media.canSeek}
-          icon={<span className="mono">−10</span>} onClick={() => seekBy(-10)} />
-        <IconButton label="Forward 10 seconds" title="Forward 10 seconds" disabled={!media.canSeek}
-          icon={<span className="mono">+10</span>} onClick={() => seekBy(10)} />
-      </div>}
+      <strong className="viewer-name" id="viewer-title" title={asset.name}>{asset.name}</strong>
       <div className="viewer-group" role="group" aria-label="Viewer actions">
         <IconButton label={favoriteLabel} title={favoriteLabel}
           icon={<Icon name="star" fill={asset.fav ? "currentColor" : "none"} />} onClick={() => favorite(asset)} />
@@ -240,6 +202,46 @@ export default function Viewer({
           onClick={() => setInfo(value => !value)} icon={<Icon name="info" />} />
         <IconButton id="viewer-close" label="Close viewer" title="Close viewer" icon={<Icon name="close" />} onClick={close} />
       </div>
-    </footer>
+    </header>
+    <div className={info ? "viewer-body viewer-body--with-details" : "viewer-body"}>
+      <div className="viewer-media-area">
+        <div className="viewer-stage" ref={stageRef} tabIndex={zoomedIn ? 0 : undefined}
+          role={zoomedIn ? "region" : undefined} aria-label={zoomedIn ? "Zoomed media" : undefined}>
+          {media.failed ? <p role="status">Media unavailable. The file may have moved or its format may require a different browser.</p>
+            : isVideo ? <video className={mediaClass} style={mediaStyle} key={key} ref={videoRef} controls autoPlay playsInline src={mediaUrl(asset)}
+              loop={repeatShortVideos && media.shortVideo}
+              onError={markFailed}
+              onDurationChange={e => syncVideoState(e.currentTarget)}
+              onProgress={e => syncVideoState(e.currentTarget)}
+              onCanPlay={e => syncVideoState(e.currentTarget)}
+              onLoadedMetadata={e => {
+                const v = e.currentTarget;
+                syncVideoState(v);
+                facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
+              }} />
+            : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
+              onError={markFailed} onLoad={e => {
+                const img = e.currentTarget;
+                facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
+              }} />}
+        </div>
+        <footer className="viewer-controls">
+          {isVideo && <div className="viewer-group" role="group" aria-label="Video seeking">
+            <IconButton label="Back 10 seconds" title="Back 10 seconds" disabled={!media.canSeek}
+              icon={<span className="mono">−10</span>} onClick={() => seekBy(-10)} />
+            <IconButton label="Forward 10 seconds" title="Forward 10 seconds" disabled={!media.canSeek}
+              icon={<span className="mono">+10</span>} onClick={() => seekBy(10)} />
+          </div>}
+          <div className="viewer-group" role="group" aria-label="Media navigation">
+            <IconButton label="Previous" title="Previous" aria-disabled={!previous} icon={<Icon name="left" />} onClick={previous} />
+            <span className="viewer-position mono" aria-live="polite">{position} / {count}</span>
+            <IconButton label="Next" title="Next" aria-disabled={!next} icon={<Icon name="right" />} onClick={next} />
+          </div>
+        </footer>
+      </div>
+      <aside className="viewer-info" id="viewer-details" aria-label="Media details" tabIndex={0} hidden={!info}>
+        {info && <MediaDetails key={key} asset={asset} />}
+      </aside>
+    </div>
   </dialog>;
 }
