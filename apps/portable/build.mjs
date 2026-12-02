@@ -6,6 +6,7 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } fro
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { productVersion } from "../../scripts/product-version.mjs";
+import { copyrightFromNotice, windowsVersionResource } from "./windows-version-resource.mjs";
 
 export const app = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(app, "../..");
@@ -127,6 +128,11 @@ export async function build(selected) {
     await mkdir(path.dirname(executable), { recursive: true });
     const notices = await moduleNotices(staging, env);
     await embedNotices(staging, notices);
+    if (target.goos === "windows") {
+      const copyright = copyrightFromNotice(await readFile(path.join(root, "NOTICE"), "utf8"));
+      await writeFile(path.join(staging, "version_windows_amd64.syso"),
+        windowsVersionResource({ version: productVersion, copyright, executable: target.binary }));
+    }
     const flags = "-s -w -X main.productVersion=" + productVersion + " -X main.sourceRevision=" + revision +
       (target.goos === "windows" ? " -H=windowsgui" : "");
     process.stdout.write(command(go, ["build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags", flags,

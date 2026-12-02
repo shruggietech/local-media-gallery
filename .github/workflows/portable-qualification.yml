@@ -52,12 +52,14 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils scrot
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils scrot nautilus at-spi2-core python3-gi gir1.2-atspi-2.0
           if ! test -x /usr/bin/google-chrome; then npx playwright install chrome; fi
           /usr/bin/google-chrome --version
           echo "LMG_PORTABLE_TEST_BROWSER=/usr/bin/google-chrome" >> "$GITHUB_ENV"
-      - name: Qualify Windows package, startup and media
+      - name: Qualify Windows package, startup, media, and Explorer metadata
         if: runner.os == 'Windows'
+        env:
+          GALLERY_ISOLATED_DESKTOP: '1'
         run: node apps/portable/qualify.mjs windows-x64 --package-only
       - name: Qualify Ubuntu archive and desktop launch
         if: runner.os == 'Linux'
