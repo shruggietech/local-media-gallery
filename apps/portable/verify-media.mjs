@@ -105,6 +105,130 @@ async function checkImagePixels(locator, label, expected) {
   assert.deepEqual([...seen].sort(), [...expected].sort(), label + " rendered frames");
 }
 
+async function zoomTrace(viewer, deltaY, { count = 1, reverse = false } = {}) {
+  const stage = viewer.locator(".viewer-stage");
+  await stage.locator(".viewer-media--sized").waitFor();
+  await stage.hover();
+  const trace = await stage.evaluateHandle((element, { count, reverse }) => {
+    const media = element.querySelector(".viewer-media");
+    const width = () => media.getBoundingClientRect().width;
+    const emit = deltaY => element.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    const result = new Promise(resolve => {
+      const missing = setTimeout(() => resolve(null), 3000);
+      element.addEventListener("wheel", event => {
+        clearTimeout(missing);
+        const before = width();
+        const widths = [before];
+        const deadline = performance.now() + 1500;
+        let quietFrames = 0;
+        let changed = false;
+        let reversedAt;
+        const sample = () => {
+          const current = width();
+          changed ||= Math.abs(current - before) > 1;
+          quietFrames = current === widths.at(-1) ? quietFrames + 1 : 0;
+          widths.push(current);
+          if (reverse && reversedAt === undefined && changed) {
+            reversedAt = current;
+            emit(-event.deltaY);
+            quietFrames = 0;
+          }
+          if ((changed && quietFrames >= 4) || performance.now() >= deadline) {
+            resolve({ widths, reversedAt, scale: Number(getComputedStyle(media).getPropertyValue("--viewer-scale")) });
+          } else {
+            requestAnimationFrame(sample);
+          }
+        };
+        for (let step = 1; step < count; step++) emit(event.deltaY);
+        requestAnimationFrame(sample);
+      }, { once: true, capture: true });
+    });
+    return { result };
+  }, { count, reverse });
+  try {
+    await viewer.page().mouse.wheel(0, deltaY);
+    const result = await trace.evaluate(({ result }) => result);
+    assert.ok(result, "The wheel event reached the viewer stage");
+    return result;
+  } finally {
+    await trace.dispose();
+  }
+}
+
+function checkEasedZoom({ widths }, direction) {
+  const before = widths[0];
+  const after = widths.at(-1);
+  assert.ok(direction * (after - before) > 4, "Wheel moved the rendered media in the expected direction");
+  const min = Math.min(before, after);
+  const max = Math.max(before, after);
+  assert.ok(widths.some(width => width > min + 1 && width < max - 1), "Zoom rendered an intermediate width");
+}
+
+function panPoint(stage) {
+  return stage.evaluate(element => {
+    const stageBox = element.getBoundingClientRect();
+    const mediaBox = element.querySelector("img.viewer-media").getBoundingClientRect();
+    const left = Math.max(stageBox.left, mediaBox.left, 0);
+    const right = Math.min(stageBox.left + element.clientWidth, mediaBox.right, innerWidth);
+    const top = Math.max(stageBox.top, mediaBox.top, 0);
+    const bottom = Math.min(stageBox.top + element.clientHeight, mediaBox.bottom, innerHeight);
+    return { x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2) };
+  });
+}
+
+async function checkPanning(viewer) {
+  const stage = viewer.locator(".viewer-stage");
+  const media = stage.locator("img.viewer-media");
+  const { mouse } = viewer.page();
+  const scroll = () => stage.evaluate(element => [element.scrollLeft, element.scrollTop]);
+  const bounds = await stage.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]);
+  const cursor = () => media.evaluate(element => getComputedStyle(element).cursor);
+  assert.ok(bounds.every(limit => limit > 40), "The zoomed fixture overflows its stage in both axes");
+  await stage.evaluate(element => element.scrollTo(element.scrollWidth - element.clientWidth - 8, element.scrollHeight - element.clientHeight - 8));
+  const { x, y } = await panPoint(stage);
+  await mouse.move(x, y);
+  assert.equal(await cursor(), "grab", "A zoomed overflowing image displays the grab cursor");
+  const cancelledAt = await media.evaluateHandle(element => {
+    const state = { id: undefined };
+    element.addEventListener("gotpointercapture", event => { state.id = event.pointerId; }, { once: true });
+    return state;
+  });
+  try {
+    await mouse.down();
+    assert.equal(await cursor(), "grabbing", "The held primary button displays the grabbing cursor");
+    await mouse.move(x - 32, y - 32);
+    assert.deepEqual(await scroll(), bounds, "Panning clamps at both far edges");
+    await mouse.move(x - 8, y - 8);
+    const reversed = await scroll();
+    assert.ok(reversed.every((offset, index) => Math.abs(bounds[index] - offset - 24) <= 1),
+      "Reversing from a clamped edge pans immediately");
+    const id = await cancelledAt.evaluate(state => state.id);
+    assert.ok(Number.isInteger(id), "The image captured the active pointer");
+    await media.evaluate((element, pointerId) => element.dispatchEvent(new PointerEvent("pointercancel", {
+      pointerId, pointerType: "mouse", isPrimary: true, bubbles: true,
+    })), id);
+    await mouse.move(x + 16, y + 16);
+    assert.deepEqual(await scroll(), reversed, "Pointer cancellation ends panning before release");
+  } finally {
+    await mouse.up();
+    await cancelledAt.dispose();
+  }
+  assert.equal(await cursor(), "grab", "Cancellation restores the grab cursor");
+
+  const before = await scroll();
+  await mouse.down();
+  await mouse.move(x - 8, y - 8);
+  await mouse.up();
+  const released = await scroll();
+  assert.ok(released[0] > before[0], "A second drag pans normally after cancellation");
+  await mouse.move(x, y);
+  assert.deepEqual(await scroll(), released, "Pointer release ends panning");
+  assert.equal(await cursor(), "grab", "Release restores the grab cursor");
+  await stage.press("ArrowLeft");
+  await viewer.page().waitForFunction(x => document.querySelector(".viewer-stage").scrollLeft < x, released[0], { timeout: 3000 });
+  await viewer.waitFor();
+}
+
 async function directBrowserDecode(browser, bytes) {
   const diagnostic = await browser.newPage();
   try {
@@ -230,7 +354,7 @@ export async function verifyPortableMedia(target, archive) {
         page.waitForResponse(response => response.url().endsWith("/config") && response.request().method() === "PUT"),
         option.setChecked(enabled),
       ]);
-      assert.equal(saved.ok(), true, "The animation preference was saved");
+      assert.equal(saved.ok(), true, "The preference was saved");
       await closeSettings();
     };
     const setAnimation = enabled => setPreference(preference, enabled);
@@ -490,6 +614,100 @@ export async function verifyPortableMedia(target, archive) {
     await imageCard.and(page.locator(":focus")).waitFor();
     report.checks.push("Viewer actions remain in the top-right filename header and gallery navigation stays centered below image and video with Details open at standard and compact widths");
     report.checks.push("Native video controls and centered keyboard- and pointer-operated ten-second seeks stay separate from gallery navigation; favorite, Details, Escape and focus return work");
+
+    phase = "viewer wheel zoom and image panning";
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await imageCard.press("Enter");
+    const zoomIn = await zoomTrace(imageViewer, -120);
+    checkEasedZoom(zoomIn, 1);
+    checkEasedZoom(await zoomTrace(imageViewer, 120), -1);
+    const reversal = await zoomTrace(imageViewer, -120, { reverse: true });
+    assert.ok(reversal.reversedAt > reversal.widths[0] + 1 && reversal.reversedAt < zoomIn.widths.at(-1) - 1,
+      "Direction reverses before the forward zoom finishes");
+    assert.ok(Math.abs(reversal.widths.at(-1) - reversal.widths[0]) <= 1, "Reversing wheel direction returns to the original width");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const reduced = await zoomTrace(imageViewer, -120);
+    assert.ok(reduced.widths.at(-1) > reduced.widths[0] + 4, "Reduced motion still changes the zoom level");
+    assert.deepEqual([...new Set(reduced.widths)], [reduced.widths[0], reduced.widths.at(-1)],
+      "Reduced motion applies zoom without intermediate widths");
+    const minimum = await zoomTrace(imageViewer, 120, { count: 12 });
+    assert.ok(Math.abs(minimum.scale - 1.2 ** -3) < 0.001, "Zoom retains its minimum scale");
+    await page.setViewportSize({ width: 390, height: 540 });
+    await button(imageViewer, "Details").press("Enter");
+    await details(imageViewer).waitFor();
+    const maximum = await zoomTrace(imageViewer, -120, { count: 12 });
+    assert.ok(Math.abs(maximum.scale - 1.2 ** 6) < 0.001, "Zoom retains its maximum scale");
+    await checkPanning(imageViewer);
+    const stage = imageViewer.locator(".viewer-stage");
+    await button(imageViewer, "Next").click();
+    await button(videoViewer, "Previous").click();
+    const reset = await stage.evaluate(element => {
+      const img = element.querySelector("img.viewer-media");
+      const style = getComputedStyle(img);
+      return [Number(style.getPropertyValue("--viewer-scale")), element.scrollLeft, element.scrollTop, style.cursor];
+    });
+    assert.deepEqual(reset.slice(0, 3), [1, 0, 0], "Navigating between assets resets scale and pan offsets");
+    assert.ok(!["grab", "grabbing"].includes(reset[3]), "An image that fits has the usual cursor");
+    await closeViewer(imageName);
+
+    const stretch = settings.getByRole("checkbox", { name: "Stretch to fill", exact: true });
+    await setPreference(stretch, false);
+    await imageCard.press("Enter");
+    const fitted = await zoomTrace(imageViewer, -120);
+    assert.ok(fitted.scale > 1, "The native-size fixture was zoomed in");
+    assert.equal(await stage.evaluate(element => {
+      const image = element.querySelector("img.viewer-media");
+      return element.scrollWidth === element.clientWidth && element.scrollHeight === element.clientHeight &&
+        !["grab", "grabbing"].includes(getComputedStyle(image).cursor);
+    }), true, "A zoomed image still fitting the stage has the usual cursor");
+    await closeViewer(imageName);
+    await setPreference(stretch, true);
+
+    const movingImage = animated[1];
+    await search.fill(movingImage);
+    await card(movingImage).press("Enter");
+    const movingViewer = viewer(movingImage);
+    await zoomTrace(movingViewer, -120, { count: 12 });
+    await checkPanning(movingViewer);
+    const animationPoint = await panPoint(movingViewer.locator(".viewer-stage"));
+    const colors = new Set();
+    const framesDeadline = Date.now() + 6000;
+    do {
+      const [color] = await renderedColors(page, [[animationPoint.x, animationPoint.y]]);
+      colors.add(color);
+      if (colors.has("red") && colors.has("blue")) break;
+      await delay(85);
+    } while (Date.now() < framesDeadline);
+    assert.ok(colors.has("red") && colors.has("blue"), "The GIF continues to animate while zoomed and panned");
+    await closeViewer(movingImage);
+    report.checks.push("Wheel zoom renders intermediate widths in both directions, reverses during motion, obeys its scale bounds and snaps under reduced motion");
+    report.checks.push("Still and animated images pan within bounds, reverse immediately at edges, stop on pointer release or cancellation, keep keyboard scrolling and reset on navigation");
+
+    phase = "loop video during wheel zoom";
+    const loopName = "viewer-zoom-loop.mp4";
+    await mkdir(path.join(gallery, "_loops"), { recursive: true });
+    await copyFile(path.join(app, "fixtures", "seek.mp4"), path.join(gallery, "_loops", loopName));
+    await page.setViewportSize(standard);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await search.fill(loopName);
+    await card("Refresh").click();
+    await card(loopName).press("Enter");
+    const loopViewer = viewer(loopName);
+    const loopVideo = loopViewer.locator("video");
+    const playbackStart = await loopVideo.evaluate(async video => {
+      video.currentTime = 1;
+      await video.play();
+      return video.currentTime;
+    });
+    checkEasedZoom(await zoomTrace(loopViewer, -120), 1);
+    checkEasedZoom(await zoomTrace(loopViewer, 120), -1);
+    const playback = await loopVideo.evaluate(video => ({ time: video.currentTime, paused: video.paused, controls: video.controls }));
+    assert.ok(playback.time > playbackStart + 0.05 && !playback.paused && playback.controls,
+      "Loop video keeps playing with browser controls through eased zoom");
+    await closeViewer(loopName);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    report.checks.push("Loop videos ease wheel zoom in both directions without interrupting native playback");
 
     phase = "shutdown and browser errors";
     await stop();

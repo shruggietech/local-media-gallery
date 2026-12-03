@@ -116,6 +116,16 @@ h2 { font-family: var(--bb-typography-display-family); }
   max-block-size: none;
 }
 .viewer-media--fill { --viewer-inline-limit: 100cqw; }
+@property --viewer-scale {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .viewer-media--sized { transition: --viewer-scale var(--bb-motion-fast) ease-out; }
+}
+.viewer-stage[data-pan="ready"] > img { cursor: grab; }
+.viewer-stage[data-pan="dragging"], .viewer-stage[data-pan="dragging"] > img { cursor: grabbing; }
 .viewer-info {
   min-inline-size: 0;
   min-block-size: 0;
