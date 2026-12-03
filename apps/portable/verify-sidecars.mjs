@@ -135,6 +135,16 @@ async function verifyAdvancedJson(details, raw) {
   const printed = advanced.locator("pre");
   assert.equal(await advanced.getAttribute("open"), null, "Advanced starts collapsed");
   assert.equal(await printed.isVisible(), false, "Collapsed metadata is hidden");
+  const page = details.page();
+  const focused = page.locator(":focus");
+  const firstAction = page.getByRole("group", { name: "Viewer actions", exact: true })
+    .getByRole("button", { name: "Add to favorites", exact: true });
+  await details.press("Tab");
+  await summary.and(focused).waitFor();
+  await summary.press("Tab");
+  await firstAction.and(focused).waitFor();
+  await firstAction.press("Shift+Tab");
+  await summary.and(focused).waitFor();
   await summary.click();
   await printed.waitFor();
   await printed.locator('[data-json-token="key"]').first().waitFor();
@@ -292,7 +302,7 @@ export async function verifyPortableSidecars(target, archive) {
     assert.equal(narrow.status(), 200, redFixture);
     assert.equal((await narrow.json()).exifTool, raw, "Reopen returns the same exact ExifTool text");
     await verifyAdvancedJson(sidebar(redFixture), raw);
-    report.checks.push("Details-only fetch and original filename. Advanced starts collapsed, preserves exact ExifTool text, and highlights and scrolls without wrapping in wide light and narrow dark layouts");
+    report.checks.push("Details-only fetch and original filename. Advanced starts collapsed, participates in forward and backward dialog Tab wrapping, preserves exact ExifTool text, and highlights and scrolls without wrapping in wide light and narrow dark layouts");
     await page.setViewportSize(wideViewport);
 
     let previous = redFixture;

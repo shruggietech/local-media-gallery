@@ -68,23 +68,36 @@ h2 { font-family: var(--bb-typography-display-family); }
 .folder-path-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--lo-space-small); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--lo-space-small); margin-block-start: var(--bb-spacing-control-inline); }
 .viewer { position: fixed; inset: 0; border: 0; margin: 0; padding: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: var(--lo-bg); color: var(--lo-fg); }
-.viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: auto; }
+.viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: auto; }
 .viewer-bar, .viewer-controls {
   min-inline-size: 0;
   padding: var(--lo-space-small) var(--bb-spacing-control-inline);
   background: var(--lo-panel);
 }
+.viewer-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lo-space-small);
+}
 .viewer-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.viewer-controls, .viewer-group { display: flex; flex-wrap: wrap; align-items: center; }
 .viewer-controls {
-  justify-content: space-between;
-  gap: var(--lo-space-small) var(--bb-spacing-control-inline);
+  display: grid;
+  justify-items: center;
+  gap: var(--lo-space-small);
   border-block-start: 1px solid var(--lo-border);
 }
-.viewer-group { gap: var(--lo-space-small); }
+.viewer-group { display: flex; align-items: center; gap: var(--lo-space-small); }
+.viewer-controls .viewer-group { justify-content: center; flex-wrap: wrap; }
 .viewer-position { white-space: nowrap; }
 .viewer-body { display: grid; min-inline-size: 0; min-block-size: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .viewer-body--with-details { grid-template-columns: minmax(0, 1fr) minmax(0, min(23rem, 38%)); }
+.viewer-media-area {
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
 .viewer-stage {
   min-inline-size: 0;
   min-block-size: 0;
@@ -144,7 +157,6 @@ h2 { font-family: var(--bb-typography-display-family); }
 }
 @media (max-width: 30rem) {
   .viewer-bar, .viewer-controls { padding-inline: var(--lo-space-small); }
-  .viewer-controls { gap: var(--lo-space-small); }
 }
 @media (prefers-reduced-motion: reduce) {
   .preview img { transition: none; }

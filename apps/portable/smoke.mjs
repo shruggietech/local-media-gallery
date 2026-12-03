@@ -98,14 +98,61 @@ async function fitsStage(viewer) {
   return media;
 }
 
-async function hasBottomControls(viewer) {
-  const stage = await viewer.locator(".viewer-stage").boundingBox();
-  const dialog = await viewer.boundingBox();
-  assert.ok(stage && dialog, "The viewer and its stage are visible");
-  for (const name of ["Previous", "Next", "Details", "Close viewer"]) {
-    const control = await viewer.getByRole("button", { name, exact: true }).boundingBox();
-    assert.ok(control && control.y >= stage.y + stage.height - 1, name + " is below the stage");
-    assert.ok(control.y + control.height <= dialog.y + dialog.height + 1, name + " fits inside the viewer");
+export async function checkViewerControls(viewer, { position, video = false, truncated = false }) {
+  const header = viewer.locator("header.viewer-bar");
+  const title = header.locator("#viewer-title");
+  const actions = header.getByRole("group", { name: "Viewer actions", exact: true });
+  const navigation = viewer.getByRole("group", { name: "Media navigation", exact: true });
+  const seeking = viewer.getByRole("group", { name: "Video seeking", exact: true });
+  const media = await fitsStage(viewer);
+  const [dialog, top, filename, stage, favorite, details, close, previous, count, next] = await Promise.all([
+    viewer.boundingBox(), header.boundingBox(), title.boundingBox(), viewer.locator(".viewer-stage").boundingBox(),
+    actions.getByRole("button", { name: /^(Add to|Remove from) favorites$/ }).boundingBox(),
+    actions.getByRole("button", { name: "Details", exact: true }).boundingBox(),
+    actions.getByRole("button", { name: "Close viewer", exact: true }).boundingBox(),
+    navigation.getByRole("button", { name: "Previous", exact: true }).boundingBox(),
+    navigation.getByText(position, { exact: true }).boundingBox(),
+    navigation.getByRole("button", { name: "Next", exact: true }).boundingBox(),
+  ]);
+  assert.ok(dialog && top && filename && stage && favorite && details && close && previous && count && next,
+    "Header actions and gallery navigation are visible");
+  const right = box => box.x + box.width;
+  const bottom = box => box.y + box.height;
+  const center = box => box.x + box.width / 2;
+  const topInset = await header.evaluate(element => Number.parseFloat(getComputedStyle(element).paddingRight));
+  assert.ok(right(filename) <= favorite.x + 1 && right(favorite) <= details.x + 1 && right(details) <= close.x + 1,
+    "Favorite, Details, and Close sit beside the filename in order");
+  assert.ok(Math.abs(right(top) - right(close) - topInset) <= 2, "Close aligns with the right edge of the header");
+  for (const action of [favorite, details, close]) {
+    assert.ok(action.y >= top.y && bottom(action) <= bottom(top) + 1, "Header actions fit on the same row");
+  }
+  if (truncated) {
+    assert.equal(await title.evaluate(element => {
+      const style = getComputedStyle(element);
+      return element.scrollWidth > element.clientWidth && style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap";
+    }), true, "Long filenames truncate in the narrow header without displacing its actions");
+  }
+  assert.ok(right(previous) <= count.x + 1 && right(count) <= next.x + 1, "Gallery navigation reads Previous, position, Next");
+  assert.ok(Math.abs((previous.x + right(next)) / 2 - center(media)) <= 2 && Math.abs(center(count) - center(media)) <= 2,
+    "Gallery navigation is centered on the rendered media");
+  for (const control of [previous, count, next]) {
+    assert.ok(control.y >= bottom(stage) - 1 && bottom(control) <= bottom(dialog) + 1,
+      "Gallery navigation fits along the bottom of the media area");
+  }
+  if (!video) {
+    assert.equal(await seeking.count(), 0, "Images have no video seek controls");
+    return;
+  }
+  assert.equal(await viewer.locator("video").evaluate(element => element.controls), true, "Native video controls are enabled");
+  const [back, forward] = await Promise.all([
+    seeking.getByRole("button", { name: "Back 10 seconds", exact: true }).boundingBox(),
+    seeking.getByRole("button", { name: "Forward 10 seconds", exact: true }).boundingBox(),
+  ]);
+  assert.ok(back && forward && right(back) <= forward.x + 1, "Video seeks form a separate left-to-right row");
+  assert.ok(Math.abs((back.x + right(forward)) / 2 - center(media)) <= 2, "Video seeks are centered on the video");
+  for (const control of [back, forward]) {
+    assert.ok(control.y >= bottom(media) - 1 && bottom(control) <= previous.y + 1,
+      "Video seeks appear under playback and above separate gallery navigation");
   }
 }
 
@@ -131,11 +178,12 @@ async function zoomBothWays(viewer) {
   assert.ok((await mediaWidth(viewer)) < enlarged - 1, "Wheel down reduces the media");
 }
 
-async function checkSeekControls(viewer, duration) {
+export async function checkSeekControls(viewer, duration) {
   const page = viewer.page();
   const video = viewer.locator("video");
-  const back = viewer.getByRole("button", { name: "Back 10 seconds", exact: true });
-  const forward = viewer.getByRole("button", { name: "Forward 10 seconds", exact: true });
+  const seeking = viewer.getByRole("group", { name: "Video seeking", exact: true });
+  const back = seeking.getByRole("button", { name: "Back 10 seconds", exact: true });
+  const forward = seeking.getByRole("button", { name: "Forward 10 seconds", exact: true });
   const waitForPosition = seconds => page.waitForFunction(target => {
     const element = document.querySelector(".viewer-media");
     return element instanceof HTMLVideoElement && element.readyState >= 1 &&
@@ -148,18 +196,18 @@ async function checkSeekControls(viewer, duration) {
     }, start);
     await waitForPosition(start);
   };
-  const clickAndCheck = async (button, position) => {
-    await button.click();
+  const seekAndCheck = async (activate, position) => {
+    await activate();
     await waitForPosition(position);
     assert.equal(await video.evaluate(element => element.paused), true, "Seeking preserves pause");
   };
   await seekFrom(2);
   assert.equal(await video.evaluate(element => element.duration), duration, "Seek fixture duration");
-  await clickAndCheck(forward, 12);
-  await clickAndCheck(back, 2);
-  await clickAndCheck(back, 0);
+  await seekAndCheck(() => forward.click(), 12);
+  await seekAndCheck(() => back.press("Enter"), 2);
+  await seekAndCheck(() => back.click(), 0);
   await seekFrom(duration - 4);
-  await clickAndCheck(forward, duration);
+  await seekAndCheck(() => forward.click(), duration);
   await video.evaluate(async element => {
     element.currentTime = 1;
     await element.play();
@@ -381,7 +429,7 @@ export async function smoke(target, archive) {
     assert.deepEqual(await pixel(open.getByRole("img", { name: "red.png" })), [255, 0, 0, 255]);
     assert.ok((await fitsStage(open)).width > 160, "Stretch to fill enlarges a small image by default");
     assert.equal(await open.getByRole("button", { name: "Forward 10 seconds", exact: true }).count(), 0);
-    await hasBottomControls(open);
+    await checkViewerControls(open, { position: "1 / 1" });
     await page.screenshot({ path: path.join(screenshots, "viewer.png") });
     const viewerClose = open.getByRole("button", { name: "Close viewer" });
     assert.equal(await viewerClose.evaluate(element => element === document.activeElement), true);
@@ -395,7 +443,7 @@ export async function smoke(target, archive) {
     await details.click();
     const info = open.getByRole("complementary", { name: "Media details" });
     await waitFor(info);
-    await hasBottomControls(open);
+    await checkViewerControls(open, { position: "1 / 1" });
     await fitsStage(open);
     const detailsWidth = await mediaWidth(open);
     await wheel(info, -120);
@@ -446,7 +494,7 @@ export async function smoke(target, archive) {
     await filter.selectOption("all");
     await page.screenshot({ path: path.join(screenshots, "gallery.png") });
     steps.push("explicit recursive open, folder tree, search, grid, tiled, list, toolbar without logo, fixture pixels, focus, favorite, MP4 seek");
-    steps.push("bottom bar at standard and compact widths, still and animated image zoom, in-video ten-second seek, loop video zoom and reset");
+    steps.push("viewer header and centered gallery navigation at standard and compact widths, still and animated image zoom, in-video ten-second seek, loop video zoom and reset");
 
     await card("Settings").click();
     const settings = modal("Settings");

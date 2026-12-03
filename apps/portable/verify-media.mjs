@@ -6,7 +6,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { app, output } from "./build.mjs";
-import { extractPortable, readyAddress, seek, terminal, withDeadline } from "./smoke.mjs";
+import { checkSeekControls, checkViewerControls, extractPortable, readyAddress, seek, terminal, withDeadline } from "./smoke.mjs";
 
 // Synthetic sources: 4s testsrc2 at 160x96 and 12 fps encoded with libvpx and
 // libvpx-vp9, plus lossless still/animated WebP and an animated GIF. The WebP
@@ -447,6 +447,49 @@ export async function verifyPortableMedia(target, archive) {
     await checkImage(largePreview, "viewer", "live", { colors: ["red", "blue"] });
     await closeViewer(largePreview);
     report.checks.push("Hover preference survives restart, applies in Grid, Tiled and List, and leaves full-size playback independent");
+
+    phase = "viewer controls and playback layout";
+    const prefix = "viewer-controls-" + "long-filename-".repeat(5);
+    const imageName = prefix + "image.webp";
+    const videoName = prefix + "video.mp4";
+    const standard = { width: 1360, height: 850 };
+    await Promise.all([
+      copyFile(path.join(app, "fixtures", still), path.join(gallery, imageName)),
+      copyFile(path.join(app, "fixtures", "threshold.mp4"), path.join(gallery, videoName)),
+    ]);
+    await page.setViewportSize(standard);
+    await search.fill("viewer-controls-");
+    await card("Refresh").click();
+    const imageCard = card(imageName);
+    await imageCard.press("Enter");
+    const imageViewer = viewer(imageName);
+    const videoViewer = viewer(videoName);
+    const button = (dialog, name) => dialog.getByRole("button", { name, exact: true });
+    const details = dialog => dialog.getByRole("complementary", { name: "Media details", exact: true });
+    await checkViewerControls(imageViewer, { position: "1 / 2" });
+    await button(imageViewer, "Close viewer").and(page.locator(":focus")).waitFor();
+    await button(imageViewer, "Details").press("Enter");
+    await details(imageViewer).waitFor();
+    await checkViewerControls(imageViewer, { position: "1 / 2" });
+    await page.setViewportSize({ width: 390, height: 540 });
+    await checkViewerControls(imageViewer, { position: "1 / 2", truncated: true });
+    await button(imageViewer, "Add to favorites").press("Enter");
+    await button(imageViewer, "Remove from favorites").waitFor();
+    await button(imageViewer, "Next").click();
+    await details(videoViewer).waitFor();
+    await checkViewerControls(videoViewer, { position: "2 / 2", video: true, truncated: true });
+    await checkSeekControls(videoViewer, 60);
+    await videoViewer.locator("video").press("ArrowLeft");
+    await videoViewer.waitFor();
+    await page.setViewportSize(standard);
+    await checkViewerControls(videoViewer, { position: "2 / 2", video: true });
+    await button(videoViewer, "Previous").press("ArrowLeft");
+    await button(imageViewer, "Remove from favorites").waitFor();
+    await page.keyboard.press("Escape");
+    await imageViewer.waitFor({ state: "hidden" });
+    await imageCard.and(page.locator(":focus")).waitFor();
+    report.checks.push("Viewer actions remain in the top-right filename header and gallery navigation stays centered below image and video with Details open at standard and compact widths");
+    report.checks.push("Native video controls and centered keyboard- and pointer-operated ten-second seeks stay separate from gallery navigation; favorite, Details, Escape and focus return work");
 
     phase = "shutdown and browser errors";
     await stop();
