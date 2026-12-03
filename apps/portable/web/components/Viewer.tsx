@@ -33,6 +33,68 @@ function canSeekWithin(video: HTMLVideoElement) {
   return Number.isFinite(video.duration) && video.duration > 0 && video.seekable.length > 0;
 }
 
+function enableImagePan(stage: HTMLDivElement, image: HTMLImageElement) {
+  let drag: { pointerId: number; x: number; y: number } | undefined;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  const overflows = () => stage.scrollWidth > stage.clientWidth || stage.scrollHeight > stage.clientHeight;
+
+  function stop() {
+    if (!drag) return;
+    const { pointerId } = drag;
+    drag = undefined;
+    if (image.hasPointerCapture(pointerId)) image.releasePointerCapture(pointerId);
+  }
+
+  function updateCursor() {
+    if (!overflows()) {
+      stop();
+      delete stage.dataset.pan;
+      return;
+    }
+    stage.dataset.pan = drag ? "dragging" : "ready";
+  }
+
+  function finish(event: PointerEvent) {
+    if (drag?.pointerId !== event.pointerId) return;
+    stop();
+    updateCursor();
+  }
+
+  image.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || drag || !overflows()) return;
+    event.preventDefault();
+    image.setPointerCapture(event.pointerId);
+    drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    stage.focus({ preventScroll: true });
+    updateCursor();
+  }, options);
+  image.addEventListener("pointermove", event => {
+    if (drag?.pointerId !== event.pointerId) return;
+    if (!(event.buttons & 1)) {
+      finish(event);
+      return;
+    }
+    stage.scrollBy(drag.x - event.clientX, drag.y - event.clientY);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  }, options);
+  image.addEventListener("pointerup", finish, options);
+  image.addEventListener("pointercancel", finish, options);
+  image.addEventListener("lostpointercapture", finish, options);
+
+  const observer = new ResizeObserver(updateCursor);
+  observer.observe(stage);
+  observer.observe(image);
+  updateCursor();
+  return () => {
+    observer.disconnect();
+    listeners.abort();
+    stop();
+    delete stage.dataset.pan;
+  };
+}
+
 const maxHighlightedJsonLength = 256 * 1024;
 const maxHighlightedJsonTokens = 4000;
 
@@ -114,6 +176,7 @@ export default function Viewer({
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [info, setInfo] = useState(false);
   const key = assetKey(asset);
@@ -123,6 +186,7 @@ export default function Viewer({
   const hasDimensions = asset.w > 0 && asset.h > 0;
   const zoomable = (!isVideo || isLoop) && hasDimensions && !media.failed;
   const zoomedIn = media.scaleStep > 0 && zoomable;
+  const imagePanEnabled = zoomedIn && !isVideo;
   const mediaClass = "viewer-media" + (hasDimensions ? " viewer-media--sized" : "")
     + (!isVideo && stretchToFill ? " viewer-media--fill" : "");
   const mediaStyle = hasDimensions ? {
@@ -148,6 +212,12 @@ export default function Viewer({
     if (!stage) return;
     stage.scrollTo(0, 0);
   }, [key]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    const image = imageRef.current;
+    if (imagePanEnabled && stage && image) return enableImagePan(stage, image);
+  }, [key, imagePanEnabled]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -219,7 +289,7 @@ export default function Viewer({
                 syncVideoState(v);
                 facts(asset, { w: v.videoWidth, h: v.videoHeight, dur: Number.isFinite(v.duration) ? v.duration : 0 });
               }} />
-            : <img className={mediaClass} style={mediaStyle} key={key} alt={asset.name} src={mediaUrl(asset)} draggable={false}
+            : <img className={mediaClass} style={mediaStyle} key={key} ref={imageRef} alt={asset.name} src={mediaUrl(asset)} draggable={false}
               onError={markFailed} onLoad={e => {
                 const img = e.currentTarget;
                 facts(asset, { w: img.naturalWidth, h: img.naturalHeight, dur: 0 });
