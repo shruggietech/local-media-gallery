@@ -275,7 +275,7 @@ func (s *server) serveSidecarDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	details := opened.details()
-	if details.makeIndexDetails == nil && len(details.Sidecars) == 0 {
+	if len(details.Sidecars) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

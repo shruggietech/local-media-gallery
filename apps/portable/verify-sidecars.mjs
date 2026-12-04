@@ -63,6 +63,8 @@ const metaBasenameDotFixture = "09-meta-base-dot.webp";
 const metaFullNameDotFixture = "10-meta-full-dot.webp";
 const metaBasenameUnderscoreFixture = "11-meta-base.underscore.webp";
 const metaDirectoryFixture = "12-meta-directory.webp";
+const largeFixture = "13-large-sidecar.webp";
+const legacyFile = redFixture + "_meta.json";
 const pairAIFile = "05-schema-pair.AI.json";
 const pairMetaFile = pairFixture + "_meta.json";
 const metaBasenameDotFile = "09-meta-base-dot.meta.json";
@@ -70,6 +72,7 @@ const metaFullNameDotFile = metaFullNameDotFixture + ".meta.json";
 const metaBasenameUnderscoreFile = "11-meta-base.underscore_meta.json";
 const nastiaBasenameFile = "06-nastia.only_Nastia.json";
 const aiFullNameFile = aiFixture + ".AI.json";
+const largeAIFile = largeFixture + "_AI.json";
 const literalMarkup = "<strong>literal tags inside metadata</strong>";
 const longValue = "long sidecar value ".repeat(96);
 const integerLexeme = "9007199254740993";
@@ -255,88 +258,169 @@ async function verifySettings(page, reducedMotion) {
   }
   await settings.waitFor({ state: "hidden" });
   await trigger.and(page.locator(":focus")).waitFor();
-  return compact.size;
+  return { size: compact.size, panel };
 }
 
-async function verifyAdvancedJson(details, raw, compactSize) {
-  await details.getByText("Original filename", { exact: true }).waitFor();
-  await details.getByText(originalName, { exact: true }).waitFor();
-  const advanced = details.locator(".viewer-advanced");
-  const summary = advanced.locator("summary").filter({ hasText: /^Advanced$/ });
-  await summary.waitFor();
-  await expectCursor(summary, ["pointer"], "Metadata disclosure");
-  const printed = advanced.locator("pre");
-  assert.equal(await advanced.getAttribute("open"), null, "Advanced starts collapsed");
-  assert.equal(await printed.isVisible(), false, "Collapsed metadata is hidden");
-  const page = details.page();
-  const focused = page.locator(":focus");
-  const firstAction = page.getByRole("group", { name: "Viewer actions", exact: true })
-    .getByRole("button", { name: "Add to favorites", exact: true });
-  await details.press("Tab");
-  await summary.and(focused).waitFor();
-  await summary.press("Tab");
-  await firstAction.and(focused).waitFor();
-  await firstAction.press("Shift+Tab");
-  await summary.and(focused).waitFor();
-  await summary.click();
-  await printed.waitFor();
-  await printed.locator('[data-json-token="key"]').first().waitFor();
-  const text = await printed.textContent();
-  assert.equal(text, raw, "Highlighting preserves the API's exact JSON text and indentation");
-  assert.deepEqual(JSON.parse(text), exifTool, "All complete ExifTool entries, and only those entries");
-  assert.equal(await printed.locator("strong").count(), 0, "Metadata markup stays plain text");
-  const numbers = await printed.locator('[data-json-token="number"]').allTextContents();
-  assert.ok(numbers.includes(integerLexeme) && numbers.includes(exponentLexeme),
-    "The original numbers are highlighted without rewriting them");
+function jsonLexemes(text) {
+  // Compare everything except the leading BOM and whitespace outside string literals.
+  return text.replace(/^\uFEFF/, "").replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/gs,
+    token => token.startsWith('"') ? token : "");
+}
 
-  const presentation = await printed.evaluate(pre => {
-    const sidebar = pre.closest("#viewer-details");
-    const style = getComputedStyle(pre);
-    const colors = Object.fromEntries([...pre.querySelectorAll("[data-json-token]")].map(token =>
-      [token.dataset.jsonToken, getComputedStyle(token).color]));
+function assertExactText(actual, expected, message) {
+  assert.equal(typeof actual, "string", message);
+  assert.equal(digest(actual), digest(expected), message);
+}
+
+function sidecarSection(details) {
+  return details.getByRole("heading", { name: "Sidecar files", exact: true });
+}
+
+async function openSidecar(details, fileName, withKeyboard = false) {
+  const page = details.page();
+  const dialog = page.getByRole("dialog", { name: fileName, exact: true });
+  const trigger = details.getByRole("button", { name: "View " + fileName, exact: true });
+  await sidecarSection(details).waitFor();
+  assert.equal(await page.locator("#sidecar-viewer[open]").count(), 0, "Details does not open a sidecar by itself");
+  if (withKeyboard) await trigger.press("Enter");
+  else await trigger.click();
+  await dialog.waitFor();
+  assert.equal(await page.locator("#sidecar-viewer[open]").count(), 1, "There is one dedicated sidecar modal");
+  return { dialog, trigger };
+}
+
+async function dismissSidecar({ dialog, trigger }, by) {
+  const page = dialog.page();
+  if (by === "backdrop") {
+    const panel = await dialog.boundingBox();
+    assert.ok(panel.x > 1 && panel.y > 1, "The surrounding backdrop is reachable");
+    await page.mouse.click(Math.floor(panel.x / 2), Math.floor(panel.y / 2));
+  } else if (by === "Escape") {
+    await page.keyboard.press("Escape");
+  } else {
+    await dialog.getByRole("button", { name: "Close sidecar", exact: true }).click();
+  }
+  await dialog.waitFor({ state: "hidden" });
+  await trigger.and(page.locator(":focus")).waitFor();
+  await trigger.waitFor();
+  assert.equal(await page.locator(".viewer[open]").count(), 1, by + " leaves the underlying viewer open");
+}
+
+async function verifyHeader(dialog, settingsPanel) {
+  await dialog.evaluate(panel => Promise.allSettled(panel.getAnimations().map(animation => animation.finished)));
+  const panel = await dialog.boundingBox();
+  for (const dimension of ["x", "y", "width", "height"]) {
+    assert.ok(Math.abs(panel[dimension] - settingsPanel[dimension]) <= 2, "Sidecar and Settings share " + dimension);
+  }
+  const header = dialog.locator(".sidecar-viewer-header");
+  const body = dialog.locator(".sidecar-viewer-body");
+  const close = header.getByRole("button", { name: "Close sidecar", exact: true });
+  const copyPath = header.getByRole("button", { name: "Copy Path", exact: true });
+  const copyData = header.getByRole("button", { name: "Copy Data", exact: true });
+  const [closeBox, copyPathBox, copyDataBox] = await Promise.all(
+    [close, copyPath, copyData].map(button => button.boundingBox()));
+  assert.ok(copyPathBox.x + copyPathBox.width <= copyDataBox.x + 1 &&
+    copyDataBox.x + copyDataBox.width <= closeBox.x + 1 &&
+    Math.max(copyPathBox.y, copyDataBox.y, closeBox.y) < Math.min(
+      copyPathBox.y + copyPathBox.height, copyDataBox.y + copyDataBox.height, closeBox.y + closeBox.height),
+    "Copy Path and Copy Data are adjacent, in one row to the left of X");
+  assert.ok(closeBox.x + closeBox.width <= panel.x + panel.width + 1 &&
+    panel.x + panel.width - closeBox.x - closeBox.width <= 24, "X is right-aligned and inside the sidecar modal");
+  assert.equal(await close.locator("svg").count(), 1, "X displays the close icon");
+  assert.equal((await close.textContent()).trim(), "", "X has no visible text label");
+  const initialHeader = await header.boundingBox();
+  const scrolled = await body.evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+  });
+  assert.ok(scrolled > 0, "Sidecar content can scroll vertically");
+  assert.ok(Math.abs((await header.boundingBox()).y - initialHeader.y) <= 1, "Header stays pinned when JSON scrolls");
+  await body.evaluate(element => { element.scrollTop = 0; });
+}
+
+async function verifyRenderedJson(reader, source, compactSize, { fallback = false, checkLongLines = false } = {}) {
+  await reader.waitFor();
+  if (fallback) {
+    assertExactText(await reader.textContent(), source, "Long JSON fallback keeps the entire source");
+    assert.equal(await reader.locator("[data-json-token]").count(), 0, "Fallback avoids rich token rendering");
+  } else {
+    await reader.locator('[data-json-token="key"]').first().waitFor();
+    const text = await reader.textContent();
+    assert.match(text, /\n +"/, "Formatted JSON has indentation and line breaks");
+    assertExactText(jsonLexemes(text), jsonLexemes(source), "Formatting preserves keys, ordering, escapes, and numbers");
+  }
+  const presentation = await reader.evaluate(pre => {
+    const { whiteSpace, fontFamily, fontSize, userSelect } = getComputedStyle(pre);
+    const colors = [...pre.querySelectorAll("[data-json-token]")].map(token => getComputedStyle(token).color);
     return {
-      whitespace: style.whiteSpace,
-      font: style.fontFamily,
-      size: Number.parseFloat(style.fontSize),
-      selectable: style.userSelect !== "none",
-      sidebarSize: Number.parseFloat(getComputedStyle(sidebar).fontSize),
-      sidebarFits: sidebar.scrollWidth <= sidebar.clientWidth + 1,
-      hasHorizontalScroll: pre.scrollWidth > pre.clientWidth,
-      colors,
+      whiteSpace, fontFamily, size: Number.parseFloat(fontSize), selectable: userSelect !== "none",
+      horizontal: pre.scrollWidth > pre.clientWidth, colors: new Set(colors).size,
     };
   });
-  assert.equal(presentation.whitespace, "pre", "Long JSON lines keep their original line breaks");
-  assert.match(presentation.font, /^["']?Geist Mono["']?(?:,|$)/, "Advanced JSON uses the bundled Geist Mono family");
-  assert.ok(presentation.size < presentation.sidebarSize, "Advanced JSON is smaller than surrounding metadata");
-  assert.equal(presentation.size, compactSize, "JSON and License notices use the same compact size");
+  assert.equal(await reader.locator("strong").count(), 0, "Metadata markup stays literal text");
+  assert.equal(presentation.whiteSpace, "pre", "JSON uses horizontal scrolling without soft wrapping");
+  assert.match(presentation.fontFamily, /^["']?Geist Mono["']?(?:,|$)/, "JSON uses bundled Geist Mono");
+  assert.equal(presentation.size, compactSize, "JSON and License notices share a compact text size");
   assert.ok(presentation.selectable, "JSON stays selectable");
-  assert.ok(presentation.sidebarFits && presentation.hasHorizontalScroll, "Long lines overflow only the JSON block");
-  assert.deepEqual(Object.keys(presentation.colors).sort(), ["boolean", "key", "null", "number", "punctuation", "string"]);
-  assert.ok(new Set(Object.values(presentation.colors)).size >= 3, "JSON syntax tokens have distinct colors");
-
-  await summary.focus();
-  await summary.press("Tab");
-  await printed.and(details.page().locator(":focus")).waitFor();
-  await printed.press("ArrowRight");
-  await details.page().waitForFunction(() => {
-    const focused = document.activeElement;
-    return focused?.matches(".viewer-advanced > pre") && focused.scrollLeft > 0;
-  }, undefined, { timeout: 3000 });
-  assert.equal(await printed.evaluate(pre => pre.closest("#viewer-details").scrollLeft), 0,
-    "Keyboard scrolling moves the JSON without scrolling the sidebar");
+  if (!fallback) assert.ok(presentation.colors >= 3, "JSON syntax tokens have distinct colors");
+  if (checkLongLines) {
+    assert.ok(presentation.horizontal, "Long lines overflow inside the JSON reader");
+    await reader.press("ArrowRight");
+    await reader.page().waitForFunction(() => document.activeElement?.scrollLeft > 0, undefined, { timeout: 3000 });
+  }
 }
 
-async function verifySchemaPanel(details, title, raw, compactSize, label = title) {
-  const summary = details.locator("summary").filter({ hasText: new RegExp(`^${title}$`) });
+async function verifyFolds(reader, onFolded) {
+  const object = reader.getByRole("button", { name: /^Object at line \d+$/ }).first();
+  const array = reader.getByRole("button", { name: /^Array at line \d+$/ }).first();
+  const printed = await reader.textContent();
+  assert.equal(await object.getAttribute("aria-expanded"), "true", "Objects start expanded");
+  await array.press("Space");
+  await array.and(reader.locator('[aria-expanded="false"]:focus')).waitFor();
+  assert.equal(await object.getAttribute("aria-expanded"), "true", "Collapsing an array leaves its object expanded");
+  assert.ok((await reader.textContent()).length < printed.length, "Collapsed JSON hides nested content");
+  await onFolded();
+  await array.press("Enter");
+  await array.and(reader.locator('[aria-expanded="true"]:focus')).waitFor();
+  await object.click();
+  assert.equal(await object.getAttribute("aria-expanded"), "false", "Mouse can collapse an object");
+  await object.click();
+  assert.equal(await object.getAttribute("aria-expanded"), "true", "Mouse can restore an object");
+  assertExactText(await reader.textContent(), printed, "Unfolding restores complete JSON");
+}
+
+async function verifyAdvanced(dialog, raw, expectedEntries, compactSize) {
+  const summary = dialog.locator("summary").filter({ hasText: /^Advanced ExifTool$/ });
+  const reader = dialog.getByRole("region", { name: "ExifTool JSON", exact: true });
+  if (!expectedEntries) {
+    assert.equal(raw, undefined, "The selected source has no ExifTool projection");
+    assert.equal(await summary.count(), 0, "Advanced is absent without ExifTool metadata");
+    return;
+  }
+  assert.deepEqual(JSON.parse(raw), expectedEntries, "Advanced contains only the complete ExifTool entries");
   await summary.waitFor();
-  const printed = details.getByRole("region", { name: label + " JSON", exact: true });
-  assert.equal(await printed.isVisible(), false, title + " starts collapsed");
+  assert.equal(await reader.isVisible(), false, "Advanced ExifTool starts collapsed");
   await summary.click();
-  await printed.locator('[data-json-token="key"]').first().waitFor();
-  assert.equal(await printed.evaluate(pre => Number.parseFloat(getComputedStyle(pre).fontSize)), compactSize,
-    title + " uses the same compact size as License notices");
-  assert.equal(await printed.textContent(), raw, title + " renders the API's complete JSON text");
-  assert.equal(await printed.locator("strong").count(), 0, title + " displays markup as text");
+  await verifyRenderedJson(reader, raw, compactSize);
+}
+
+async function verifyClipboard(dialog, label, statusText, expected) {
+  const page = dialog.page();
+  await page.evaluate(() => { window.sidecarClipboard.value = undefined; });
+  await dialog.getByRole("button", { name: label, exact: true }).click();
+  await dialog.getByRole("status").filter({ hasText: statusText }).waitFor();
+  await page.waitForFunction(() => typeof window.sidecarClipboard.value === "string");
+  const payload = await page.evaluate(() => window.sidecarClipboard.value);
+  assertExactText(payload, expected, label + " writes the exact original text or native path");
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  const normalize = text => process.platform === "win32" ? text.replaceAll("\r\n", "\n") : text;
+  assertExactText(normalize(clipboard), normalize(expected), label + " is readable from the system clipboard");
+}
+
+function verifySelectedSidecar(entry, fileName, gallery, files) {
+  assert.equal(entry.fileName, fileName, "The metadata response names the selected file");
+  assert.equal(entry.fullPath, path.join(gallery, fileName), "The metadata response provides the selected native path");
+  assertExactText(entry.json, files.get(fileName), "The metadata response preserves the exact selected source");
 }
 
 export async function verifyPortableSidecars(target, archive) {
@@ -354,11 +438,14 @@ export async function verifyPortableSidecars(target, archive) {
     const green = image("#00ff00");
     const webp = await readFile(path.join(app, "fixtures", "still.webp"));
     const sidecar = makeIndexSidecar(originalName, red, [exifTool[0], other, exifTool[1]])
-      .replace('"LargeInteger": ' + Number(integerLexeme), '"LargeInteger": ' + integerLexeme)
-      .replace('"Exponent": ' + Number(exponentLexeme), '"Exponent": ' + exponentLexeme);
+      .replace('"LargeInteger": ' + Number(integerLexeme), '"LargeInteger": 0, "LargeInteger": ' + integerLexeme)
+      .replace('"Exponent": ' + Number(exponentLexeme), '"Exponent": ' + exponentLexeme)
+      .replace("literal tags", "\\u006citeral tags");
+    const largeAI = aiSidecar("large");
+    largeAI.metadata.models.large.file_name = "z".repeat(512 * 1024);
     const files = new Map([
       [redFixture, red],
-      [redFixture + "_meta.json", sidecar],
+      [legacyFile, sidecar],
       [noExifFixture, green],
       [noExifFixture + "_meta.json", makeIndexSidecar(noExifName, green, [other])],
       [missingFixture, image("#ffff00")],
@@ -371,7 +458,7 @@ export async function verifyPortableSidecars(target, archive) {
       ["05-schema-pair.meta.json", formalMakeIndexSidecar("Lower priority.webp", webp, [other])],
       [pairFixture + "_Nastia.json", JSON.stringify(nastiaSidecar(pairFixture), null, 2) + "\n"],
       ["05-schema-pair.Nastia.json", JSON.stringify(nastiaSidecar("alternate.webp"))],
-      [pairAIFile, JSON.stringify(aiSidecar("pair"), null, 2) + "\n"],
+      [pairAIFile, "\uFEFF" + JSON.stringify(aiSidecar("pair")) + " \r\n"],
       [pairFixture + "_AI.json", JSON.stringify(aiSidecar("alternate-pair"))],
       [nastiaFixture, webp],
       [nastiaBasenameFile, JSON.stringify(nastiaSidecar(nastiaFixture))],
@@ -392,6 +479,8 @@ export async function verifyPortableSidecars(target, archive) {
       [metaBasenameUnderscoreFile, formalMakeIndexSidecar("Original basename underscore.webp", webp, [other])],
       [metaDirectoryFixture, webp],
       [metaDirectoryFixture + "_meta.json", formalMakeIndexSidecar("Directory only.webp", webp, [], { IsDirectory: true })],
+      [largeFixture, webp],
+      [largeAIFile, JSON.stringify(largeAI)],
     ]);
     await Promise.all(Array.from(files, ([name, data]) => writeFile(path.join(gallery, name), data)));
 
@@ -407,6 +496,7 @@ export async function verifyPortableSidecars(target, archive) {
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel }) });
     report.browser = { version: browser.version(), executable: executablePath ? path.basename(executablePath) : channel };
     const page = await browser.newPage({ viewport: wideViewport, colorScheme: "light", reducedMotion: "no-preference" });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: address.origin });
     page.setDefaultTimeout(10000);
     const external = new Set();
     await page.route("**/*", route => {
@@ -426,10 +516,19 @@ export async function verifyPortableSidecars(target, archive) {
     const metadataResponse = () => page.waitForResponse(response => isMetadata(response.url()));
 
     await page.goto(address.href);
+    await page.evaluate(() => {
+      const nativeWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
+      window.sidecarClipboard = { value: undefined, fail: false };
+      navigator.clipboard.writeText = async value => {
+        if (window.sidecarClipboard.fail) throw new Error("Clipboard unavailable");
+        await nativeWrite(value);
+        window.sidecarClipboard.value = value;
+      };
+    });
     await page.waitForFunction(() => document.documentElement.classList.contains("bb-light"));
     await card(redFixture).waitFor();
     report.fixture = "Settings in a wide light window";
-    const desktopCompactSize = await verifySettings(page, false);
+    const { size: desktopCompactSize, panel: desktopSettings } = await verifySettings(page, false);
     assert.equal(desktopCompactSize, 11, "License notices use a compact 11px size at the default text scale");
     await expectCursor(card("Open folder"), ["pointer"], "Open folder");
     await expectCursor(card("Toggle folders"), ["pointer"], "Nested toolbar icon");
@@ -449,18 +548,48 @@ export async function verifyPortableSidecars(target, archive) {
     assert.equal(metadataRequests, 0, "Opening media without Details must not request a sidecar");
     const [valid] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
     assert.equal(valid.status(), 200, redFixture);
-    const { exifTool: raw, sidecars: legacySections } = await valid.json();
-    assert.deepEqual(legacySections ?? [], [], "Legacy MakeIndex preserves Advanced without a schema-valid raw section");
+    const metadata = await valid.json();
+    assert.equal(metadata.originalFilename, originalName, "Legacy MakeIndex still provides Original filename");
+    assert.equal(metadata.sidecars.length, 1, "Legacy MakeIndex has one selected physical file");
+    const [legacy] = metadata.sidecars;
+    verifySelectedSidecar(legacy, legacyFile, gallery, files);
     await expectCursor(detailButton(redFixture, "Previous"), ["not-allowed", "default"], "Disabled Previous");
     await expectCursor(detailButton(redFixture, "Close viewer"), ["pointer"], "Viewer close button");
-    await verifyAdvancedJson(sidebar(redFixture), raw, desktopCompactSize);
+    const legacyDetails = sidebar(redFixture);
+    await legacyDetails.getByText(originalName, { exact: true }).waitFor();
+    const legacyModal = await openSidecar(legacyDetails, legacyFile, true);
+    const source = legacyModal.dialog.getByRole("region", { name: "Sidecar JSON", exact: true });
+    const firstControl = legacyModal.dialog.getByRole("button", { name: "Copy Path", exact: true });
+    const lastControl = source.getByRole("button", { name: /^(?:Object|Array) at line \d+$/ }).last();
+    const focused = page.locator(":focus");
+    await firstControl.and(focused).waitFor();
+    await page.keyboard.press("Shift+Tab");
+    await lastControl.and(focused).waitFor();
+    await page.keyboard.press("Tab");
+    await firstControl.and(focused).waitFor();
+    await verifyHeader(legacyModal.dialog, desktopSettings);
+    await expectCursor(legacyModal.dialog.getByRole("button", { name: "Copy Data", exact: true }), ["pointer"], "Copy Data");
+    await verifyRenderedJson(source, sidecar, desktopCompactSize, { checkLongLines: true });
+    assert.equal(await page.locator(".viewer[open] #viewer-title").textContent(), redFixture,
+      "ArrowRight scrolls without moving the active media");
+    const precision = await source.locator('[data-json-token="number"]').allTextContents();
+    assert.ok(precision.includes(integerLexeme) && precision.includes(exponentLexeme), "Highlighting preserves numeric precision");
+    await verifyClipboard(legacyModal.dialog, "Copy Path", "Path copied.", legacy.fullPath);
+    await verifyFolds(source, () => verifyClipboard(legacyModal.dialog, "Copy Data", "Data copied.", sidecar));
+    await verifyAdvanced(legacyModal.dialog, legacy.exifToolJson, exifTool, desktopCompactSize);
+    await verifyClipboard(legacyModal.dialog, "Copy Data", "Data copied.", sidecar);
+    await page.evaluate(() => { window.sidecarClipboard.fail = true; });
+    await legacyModal.dialog.getByRole("button", { name: "Copy Data", exact: true }).click();
+    await legacyModal.dialog.getByRole("status").filter({ hasText: /failed|could not|cannot/i }).waitFor();
+    await page.evaluate(() => { window.sidecarClipboard.fail = false; });
+    await dismissSidecar(legacyModal, "Escape");
     await detailButton(redFixture, "Close viewer").click();
     await page.setViewportSize(narrowViewport);
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.documentElement.classList.contains("bb-light"));
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     report.fixture = "Settings in a narrow dark window at 200% text size";
-    const enlargedCompactSize = await verifySettings(page, true);
+    const { size: enlargedCompactSize, panel: narrowSettings } = await verifySettings(page, true);
     assert.equal(enlargedCompactSize, desktopCompactSize * 2, "Compact text respects 200% text sizing");
     report.checks.push("Settings stays centered and near full-window, with a right-aligned trigger, top-right X, bottom red Quit, bounded body scrolling, fade-up and reduced motion, and working keyboard focus/dismissal");
     report.checks.push("Active and disabled cursor affordances, nested icon and label hit targets, folder, filter, gallery, viewer and Settings controls, and editable text cursors");
@@ -471,34 +600,23 @@ export async function verifyPortableSidecars(target, archive) {
     await card(redFixture).click();
     const [narrow] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
     assert.equal(narrow.status(), 200, redFixture);
-    assert.equal((await narrow.json()).exifTool, raw, "Reopen returns the same exact ExifTool text");
-    await verifyAdvancedJson(sidebar(redFixture), raw, enlargedCompactSize);
-    report.checks.push("License notices and sidecar JSON use the same compact font in light and dark layouts, preserve selectable and downloadable source, stay keyboard-scrollable, and support 200% text size");
-    report.checks.push("Details-only fetch, original filename, collapsed Advanced by default, forward and backward dialog Tab wrapping, preserved ExifTool text and highlighting with no soft wrapping");
+    assert.equal((await narrow.json()).sidecars[0].exifToolJson, legacy.exifToolJson, "Reopen returns the same exact ExifTool text");
+    const narrowModal = await openSidecar(sidebar(redFixture), legacyFile);
+    await verifyHeader(narrowModal.dialog, narrowSettings);
+    await verifyRenderedJson(narrowModal.dialog.getByRole("region", { name: "Sidecar JSON", exact: true }),
+      sidecar, enlargedCompactSize, { checkLongLines: true });
+    await dismissSidecar(narrowModal, "backdrop");
+    report.checks.push("Sidecar modal matches Settings in light and dark layouts, including 200% text size. It keeps its header visible during scrolling and its JSON compact, selectable, highlighted and keyboard-scrollable without soft wrapping");
+    report.checks.push("Details-only fetch, Original filename, isolated Escape and backdrop dismissal with focus return, independent folding, exact native path and source clipboard readback, and safe rejection feedback");
     await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
     await page.setViewportSize(wideViewport);
 
     let previous = redFixture;
-    for (const [name, expectedName] of [[noExifFixture, noExifName], [missingFixture], [malformedFixture], [unrelatedFixture]]) {
-      report.fixture = name;
-      const [response] = await Promise.all([metadataResponse(), detailButton(previous, "Next").click()]);
-      assert.equal(response.status(), expectedName ? 200 : 204, name);
-      const details = sidebar(name);
-      await details.getByText("Path", { exact: true }).waitFor();
-      if (expectedName) await details.getByText(expectedName, { exact: true }).waitFor();
-      else await details.getByText("Original filename", { exact: true }).waitFor({ state: "hidden" });
-      assert.equal(await details.getByText(originalName, { exact: true }).count(), 0, name + " has no stale original name");
-      assert.equal(await details.locator("details").count(), 0, name + " has no Advanced panel");
-      if (name === malformedFixture) {
-        const playback = await seek(viewer(name).locator("video"));
-        assert.equal(playback.width, 160);
-        assert.ok(playback.position >= 1.4 && playback.position < playback.duration);
-      }
-      previous = name;
-    }
-    report.checks.push("Navigation clears old metadata. Valid no-ExifTool, absent, malformed, and unrelated sidecars preserve details and playback");
-
     for (const [name, expectedFiles, expectedName, expectedExif] of [
+      [noExifFixture, { Meta: noExifFixture + "_meta.json" }, noExifName],
+      [missingFixture, {}],
+      [malformedFixture, {}],
+      [unrelatedFixture, {}],
       [pairFixture, { Meta: pairMetaFile, Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }, "Original pair.webp", formalExifTool],
       [nastiaFixture, { Nastia: nastiaBasenameFile }],
       [invalidSchemaFixture, {}],
@@ -507,12 +625,12 @@ export async function verifyPortableSidecars(target, archive) {
       [metaFullNameDotFixture, { Meta: metaFullNameDotFile }, "Original full-name dot.webp", formalExifTool],
       [metaBasenameUnderscoreFixture, { Meta: metaBasenameUnderscoreFile }, "Original basename underscore.webp"],
       [metaDirectoryFixture, {}],
+      [largeFixture, { AI: largeAIFile }],
     ]) {
       const titles = Object.keys(expectedFiles);
       report.fixture = name;
       const [response] = await Promise.all([metadataResponse(), detailButton(previous, "Next").click()]);
       const details = sidebar(name);
-      const summaries = details.locator("details > summary");
       assert.equal(response.status(), titles.length ? 200 : 204, name);
       await details.getByText("Path", { exact: true }).waitFor();
       const metadata = titles.length ? await response.json() : undefined;
@@ -521,28 +639,40 @@ export async function verifyPortableSidecars(target, archive) {
       else await details.getByText("Original filename", { exact: true }).waitFor({ state: "hidden" });
       const entries = metadata?.sidecars ?? [];
       assert.deepEqual(entries.map(({ title }) => title).sort(), titles.toSorted(), name + " validated sidecar titles");
-      for (const title of [...titles, ...(expectedExif ? ["Advanced"] : [])]) {
-        await summaries.filter({ hasText: new RegExp(`^${title}$`) }).waitFor();
-      }
-      const sectionCount = titles.length + Number(Boolean(expectedExif));
-      assert.equal(await summaries.count(), sectionCount, name + " shows only its own metadata sections");
-      assert.equal(await details.locator("details[open]").count(), 0, name + " starts with every metadata section collapsed");
-      if (expectedExif) {
-        assert.deepEqual(JSON.parse(metadata.exifTool), expectedExif, name + " projects only ExifTool from the selected record");
-        await verifySchemaPanel(details, "Advanced", metadata.exifTool, desktopCompactSize, "ExifTool");
-      } else {
-        assert.equal(metadata?.exifTool, undefined, name + " has no ExifTool projection");
+      await sidecarSection(details).waitFor({ state: titles.length ? "visible" : "hidden" });
+      assert.equal(await details.getByRole("button", { name: /^View / }).count(), titles.length,
+        name + " has one launcher for each selected sidecar file");
+      if (name === malformedFixture) {
+        const playback = await seek(viewer(name).locator("video"));
+        assert.equal(playback.width, 160);
+        assert.ok(playback.position >= 1.4 && playback.position < playback.duration);
       }
       for (const [title, filename] of Object.entries(expectedFiles)) {
-        const { json } = entries.find(entry => entry.title === title);
-        assert.equal(json, files.get(filename), title + " preserves the first valid sidecar in schema order");
-        await verifySchemaPanel(details, title, json, desktopCompactSize);
+        const entry = entries.find(entry => entry.title === title);
+        verifySelectedSidecar(entry, filename, gallery, files);
+        const modal = await openSidecar(details, filename);
+        const reader = modal.dialog.getByRole("region", { name: "Sidecar JSON", exact: true });
+        const fallback = filename === largeAIFile;
+        await verifyRenderedJson(reader, files.get(filename), desktopCompactSize, { fallback });
+        await verifyAdvanced(modal.dialog, entry.exifToolJson, title === "Meta" ? expectedExif : undefined, desktopCompactSize);
+        if (filename === pairAIFile) {
+          await modal.dialog.getByRole("button", { name: "Show original", exact: true }).click();
+          assertExactText(await reader.textContent(), files.get(filename), "Original view retains BOM and whitespace");
+          await modal.dialog.getByRole("button", { name: "Show formatted", exact: true }).click();
+          await verifyClipboard(modal.dialog, "Copy Path", "Path copied.", path.join(gallery, filename));
+          await verifyClipboard(modal.dialog, "Copy Data", "Data copied.", files.get(filename));
+        }
+        if (fallback) {
+          await modal.dialog.getByText("Showing original text for this file.", { exact: true }).waitFor();
+          await verifyClipboard(modal.dialog, "Copy Data", "Data copied.", files.get(filename));
+        }
+        await dismissSidecar(modal, "X");
       }
-      assert.equal(await details.locator("details[open]").count(), sectionCount, name + " sections expand independently");
       previous = name;
     }
-    report.checks.push("Nastia and AI keep their filename precedence and render literal JSON alongside schema-valid MakeIndex");
-    report.checks.push("Formal MakeIndex recognizes all four filename variations, skips malformed, schema-invalid, and directory candidates, and projects the selected record into Original filename, Advanced ExifTool, and collapsed raw JSON. Legacy MakeIndex keeps its existing fields");
+    report.checks.push("Sidecar launchers follow validated filename precedence across Nastia, AI, formal Meta, and historical Meta. Missing, malformed, unrelated, and directory candidates leave normal details and playback available");
+    report.checks.push("One modal at a time, correct filename for co-occurring sidecars, and isolated X dismissal with focus return. ExifTool stays within the selected Meta modal");
+    report.checks.push("Minified JSON pretty-prints without changing source lexemes, Original view preserves leading byte-order mark and whitespace, and oversized JSON remains fully readable and copyable as text");
     await detailButton(previous, "Close viewer").click();
     await card("Settings").click();
     await page.getByRole("dialog", { name: "Settings", exact: true })

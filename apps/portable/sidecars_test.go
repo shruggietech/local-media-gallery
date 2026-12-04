@@ -104,13 +104,19 @@ func testSchemaSidecarRequest(g *gallery, item asset) *httptest.ResponseRecorder
 
 func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
 	g, item := stocked(t)
-	documents := map[string]string{
-		"sample.png_Nastia.json": nastiaFixture,
-		"sample.AI.json":         aiFixture,
-		"sample.png_meta.json":   makeIndexWithMetadata(exifToolEntry),
+	want := map[string]sidecarSection{
+		"ai":     {ID: "ai", Title: "AI", FileName: "sample.AI.json", JSON: "\xef\xbb\xbf" + aiFixture + "\r\n"},
+		"nastia": {ID: "nastia", Title: "Nastia", FileName: "sample.png_Nastia.json", JSON: nastiaFixture},
+		"meta": {
+			ID: "meta", Title: "Meta", FileName: "sample.png_meta.json",
+			JSON:         "\xef\xbb\xbf" + makeIndexWithMetadata(exifToolEntry),
+			ExifToolJSON: "[\n" + exifToolEntry + "\n]",
+		},
 	}
-	for name, document := range documents {
-		if err := os.WriteFile(filepath.Join(g.path, name), []byte(document), 0600); err != nil {
+	for id, section := range want {
+		section.FullPath = filepath.Join(g.path, section.FileName)
+		want[id] = section
+		if err := os.WriteFile(section.FullPath, []byte(section.JSON), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -118,44 +124,27 @@ func TestSchemaSidecarsPreserveRawDataAlongsideMakeIndex(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
 	}
-	var details struct {
-		OriginalFilename string
-		ExifTool         string
-		Sidecars         []struct {
-			ID    string
-			Title string
-			JSON  string
-		}
-	}
+	var details sidecarDetails
 	if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
 		t.Fatal(err)
 	}
-	if details.OriginalFilename != "Original name.png" || !strings.Contains(details.ExifTool, "<b>plain text</b>") {
+	if details.OriginalFilename != "Original name.png" {
 		t.Fatalf("MakeIndex details were not retained: %+v", details)
 	}
-	if len(details.Sidecars) != 2 {
-		t.Fatalf("sidecars = %+v, want two validated records", details.Sidecars)
+	if len(details.Sidecars) != len(want) {
+		t.Fatalf("sidecars = %+v, want three accepted records", details.Sidecars)
 	}
 	seen := make(map[string]bool)
 	for _, sidecar := range details.Sidecars {
-		var title, document string
-		switch strings.ToLower(sidecar.ID) {
-		case "nastia":
-			title, document = "Nastia", nastiaFixture
-		case "ai":
-			title, document = "AI", aiFixture
-		default:
-			t.Fatalf("unexpected sidecar ID %q", sidecar.ID)
+		if seen[sidecar.ID] || sidecar != want[sidecar.ID] {
+			t.Fatalf("%s sidecar was duplicated, mislabeled, or changed: %+v", sidecar.ID, sidecar)
 		}
-		if seen[title] || sidecar.Title != title || sidecar.JSON != document {
-			t.Fatalf("%s sidecar was duplicated, mislabeled, or changed: %+v", title, sidecar)
-		}
-		seen[title] = true
+		seen[sidecar.ID] = true
 	}
-	for name, document := range documents {
-		data, err := os.ReadFile(filepath.Join(g.path, name))
-		if err != nil || string(data) != document {
-			t.Fatalf("sidecar %s changed on disk, err = %v", name, err)
+	for _, section := range want {
+		data, err := os.ReadFile(section.FullPath)
+		if err != nil || string(data) != section.JSON {
+			t.Fatalf("sidecar %s changed on disk, err = %v", section.FileName, err)
 		}
 	}
 }
@@ -174,7 +163,7 @@ func TestSchemaSidecarsAcceptEveryDeclaredFilename(t *testing.T) {
 			names: []string{"sample.png_Nastia.json", "sample.Nastia.json", "sample.png.Nastia.json", "sample_Nastia.json"},
 		},
 		{
-			want:  sidecarSection{ID: "meta", Title: "Meta", JSON: formalMakeIndexFixture},
+			want:  sidecarSection{ID: "meta", Title: "Meta", JSON: formalMakeIndexFixture, ExifToolJSON: "[\n" + formalExifToolEntry + "\n]"},
 			names: []string{"sample.png_meta.json", "sample.meta.json", "sample.png.meta.json", "sample_meta.json"},
 		},
 	}
@@ -193,11 +182,40 @@ func TestSchemaSidecarsAcceptEveryDeclaredFilename(t *testing.T) {
 				if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
 					t.Fatal(err)
 				}
-				if len(details.Sidecars) != 1 || details.Sidecars[0] != tt.want {
-					t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, tt.want)
+				want := tt.want
+				want.FileName = name
+				want.FullPath = filepath.Join(g.path, name)
+				if len(details.Sidecars) != 1 || details.Sidecars[0] != want {
+					t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, want)
 				}
 			})
 		}
+	}
+}
+
+func TestWindowsSidecarsPreserveOnDiskCasing(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows case-insensitive lookup")
+	}
+	g, item := stocked(t)
+	const name = "sample.png_MeTa.JSON"
+	path := filepath.Join(g.path, name)
+	if err := os.WriteFile(path, []byte(formalMakeIndexFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(g.path, "sample.png_meta.json")); os.IsNotExist(err) {
+		t.Skip("case-sensitive directory")
+	}
+	response := testSchemaSidecarRequest(g, item)
+	if response.Code != http.StatusOK {
+		t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
+	}
+	var details sidecarDetails
+	if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
+		t.Fatal(err)
+	}
+	if len(details.Sidecars) != 1 || details.Sidecars[0].FileName != name || details.Sidecars[0].FullPath != path {
+		t.Fatalf("sidecar did not retain the on-disk spelling: %+v", details.Sidecars)
 	}
 }
 
@@ -210,15 +228,16 @@ func TestSchemaSidecarsUseFirstValidDeclaredFilename(t *testing.T) {
 		preferredJSON string
 		fallback      string
 		fallbackJSON  string
+		selected      string
 		want          sidecarSection
 	}{
-		{"AI prefers basename", "sample.AI.json", aiFixture, "sample.png_AI.json", alternateAI,
+		{"AI prefers basename", "sample.AI.json", aiFixture, "sample.png_AI.json", alternateAI, "sample.AI.json",
 			sidecarSection{ID: "ai", Title: "AI", JSON: aiFixture}},
-		{"Nastia prefers full name", "sample.png_Nastia.json", nastiaFixture, "sample.Nastia.json", alternateNastia,
+		{"Nastia prefers full name", "sample.png_Nastia.json", nastiaFixture, "sample.Nastia.json", alternateNastia, "sample.png_Nastia.json",
 			sidecarSection{ID: "nastia", Title: "Nastia", JSON: nastiaFixture}},
-		{"AI falls back after invalid JSON", "sample.AI.json", "{", "sample.png_AI.json", alternateAI,
+		{"AI falls back after invalid JSON", "sample.AI.json", "{", "sample.png_AI.json", alternateAI, "sample.png_AI.json",
 			sidecarSection{ID: "ai", Title: "AI", JSON: alternateAI}},
-		{"Nastia falls back after schema rejection", "sample.png_Nastia.json", aiFixture, "sample.Nastia.json", alternateNastia,
+		{"Nastia falls back after schema rejection", "sample.png_Nastia.json", aiFixture, "sample.Nastia.json", alternateNastia, "sample.Nastia.json",
 			sidecarSection{ID: "nastia", Title: "Nastia", JSON: alternateNastia}},
 	}
 	for _, tt := range cases {
@@ -237,8 +256,11 @@ func TestSchemaSidecarsUseFirstValidDeclaredFilename(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
 				t.Fatal(err)
 			}
-			if len(details.Sidecars) != 1 || details.Sidecars[0] != tt.want {
-				t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, tt.want)
+			want := tt.want
+			want.FileName = tt.selected
+			want.FullPath = filepath.Join(g.path, tt.selected)
+			if len(details.Sidecars) != 1 || details.Sidecars[0] != want {
+				t.Fatalf("sidecars = %+v, want [%+v]", details.Sidecars, want)
 			}
 		})
 	}
@@ -254,13 +276,13 @@ func TestFormalMakeIndexProjectsTheSelectedSidecar(t *testing.T) {
 	legacy := makeIndexWithMetadata(exifToolEntry)
 	withoutExifTool := strings.Replace(formalMakeIndexFixture, formalExifToolEntry+",", "", 1)
 	cases := []struct {
-		name, preferred, next, wantDocument, wantName, wantExif string
+		name, preferred, next, wantDocument, selected, wantName, wantExif string
 	}{
-		{"both valid use schema order", formalMakeIndexFixture, alternate, formalMakeIndexFixture, "Formal original.png", formalExifToolEntry},
-		{"schema rejection uses later file", invalid, alternate, alternate, alternateName, alternateExif},
-		{"directory uses later file", directory, alternate, alternate, alternateName, alternateExif},
-		{"formal takes precedence over legacy", legacy, alternate, alternate, alternateName, alternateExif},
-		{"valid document without ExifTool", withoutExifTool, alternate, withoutExifTool, "Formal original.png", ""},
+		{"both valid use schema order", formalMakeIndexFixture, alternate, formalMakeIndexFixture, "sample.png_meta.json", "Formal original.png", formalExifToolEntry},
+		{"schema rejection uses later file", invalid, alternate, alternate, "sample.meta.json", alternateName, alternateExif},
+		{"directory uses later file", directory, alternate, alternate, "sample.meta.json", alternateName, alternateExif},
+		{"formal takes precedence over legacy", legacy, alternate, alternate, "sample.meta.json", alternateName, alternateExif},
+		{"valid document without ExifTool", withoutExifTool, alternate, withoutExifTool, "sample.png_meta.json", "Formal original.png", ""},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -277,21 +299,18 @@ func TestFormalMakeIndexProjectsTheSelectedSidecar(t *testing.T) {
 			if response.Code != http.StatusOK {
 				t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
 			}
-			var details struct {
-				OriginalFilename string
-				ExifTool         string
-				Sidecars         []sidecarSection
-			}
+			var details sidecarDetails
 			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
 				t.Fatal(err)
 			}
-			want := sidecarSection{ID: "meta", Title: "Meta", JSON: tt.wantDocument}
-			wantExif := tt.wantExif
-			if wantExif != "" {
-				wantExif = "[\n" + wantExif + "\n]"
+			want := sidecarSection{
+				ID: "meta", Title: "Meta", JSON: tt.wantDocument,
+				FileName: tt.selected, FullPath: filepath.Join(g.path, tt.selected),
 			}
-			if len(details.Sidecars) != 1 || details.Sidecars[0] != want ||
-				details.OriginalFilename != tt.wantName || details.ExifTool != wantExif {
+			if tt.wantExif != "" {
+				want.ExifToolJSON = "[\n" + tt.wantExif + "\n]"
+			}
+			if len(details.Sidecars) != 1 || details.Sidecars[0] != want || details.OriginalFilename != tt.wantName {
 				t.Fatalf("raw data and projections must come from the selected document: %+v", details)
 			}
 		})
@@ -371,7 +390,10 @@ func TestSchemaRegistryDiscoversSchemasWithoutRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	details := opened.details()
-	want := sidecarSection{ID: "demo", Title: "Demo archive", JSON: raw}
+	want := sidecarSection{
+		ID: "demo", Title: "Demo archive", JSON: raw,
+		FileName: "sample.png_Demo.json", FullPath: filepath.Join(g.path, "sample.png_Demo.json"),
+	}
 	if len(details.Sidecars) != 1 || details.Sidecars[0] != want {
 		t.Fatalf("discovered sidecar data = %+v, want %+v", details.Sidecars, want)
 	}

@@ -161,9 +161,10 @@ func TestMakeIndexRouteRequiresSessionAndCurrentMedia(t *testing.T) {
 			t.Fatalf("%+v yielded status %d", check, response.Code)
 		}
 		if check.want == http.StatusOK {
-			var details makeIndexDetails
+			var details sidecarDetails
 			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil ||
-				details.OriginalFilename != "Original name.png" || !strings.Contains(details.ExifTool, "<b>plain text</b>") {
+				details.OriginalFilename != "Original name.png" || len(details.Sidecars) != 1 ||
+				!strings.Contains(details.Sidecars[0].ExifToolJSON, "<b>plain text</b>") {
 				t.Fatalf("response = %+v, error = %v", details, err)
 			}
 		}
