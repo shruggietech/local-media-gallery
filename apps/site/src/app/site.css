@@ -553,6 +553,60 @@ svg {
   font: 0.65rem var(--bb-typography-mono-family);
   color: var(--muted-foreground);
 }
+.docs-search-entry {
+  display: flex;
+  justify-content: flex-end;
+  margin-inline-start: var(--lo-space-2);
+}
+#nd-subnav {
+  flex-wrap: wrap;
+  block-size: auto;
+  min-block-size: var(--fd-header-height);
+}
+.docs-search-dialog {
+  inline-size: min(calc(100% - 2 * var(--lo-space-4)), var(--bb-layout-narrow-max));
+  max-block-size: calc(100dvh - 2 * var(--lo-space-4));
+  margin: auto;
+  padding: var(--lo-space-4);
+  overflow: auto;
+  border: var(--bb-border-default) solid var(--border);
+  border-radius: var(--lo-radius-xl);
+}
+.docs-search-content {
+  display: grid;
+  gap: var(--lo-space-3);
+}
+.docs-search-content .bb-field,
+.docs-search-content input {
+  min-inline-size: 0;
+}
+.docs-search-content input {
+  inline-size: 100%;
+}
+.docs-search-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lo-space-2);
+}
+.docs-search-heading h2 {
+  font-family: var(--font-display-role), sans-serif;
+  font-size: 1.25rem;
+}
+.docs-search-status,
+.docs-search-context {
+  color: var(--muted-foreground);
+}
+.docs-search-content a {
+  text-decoration: underline;
+}
+.docs-search-results {
+  display: grid;
+  gap: var(--lo-space-3);
+  overflow-wrap: anywhere;
+  padding: var(--lo-space-1);
+}
 .prose {
   font-family: var(--bb-typography-body-family);
   font-weight: 400;

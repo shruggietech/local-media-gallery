@@ -202,6 +202,7 @@ export default async function Reference({ params }: { params: Promise<{ route: s
       controls={controls}
       indexHref={topicRoute(snapshot.version, 'index')}
       activeHref={route}
+      version={snapshot.version}
     >
       {body}
     </ReadingShell>

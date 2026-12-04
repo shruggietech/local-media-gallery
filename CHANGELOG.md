@@ -6,6 +6,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ### Changed
 
+- Make documentation search easy to open on mobile, prioritize relevant
+  matches, and show excerpts from guides and versioned references.
 - Add a first-run guide and grouped documentation navigation. Apply version
   changes explicitly and preserve the current topic when available.
 

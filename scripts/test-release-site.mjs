@@ -12,6 +12,18 @@ function versionControls(scope) {
   };
 }
 
+export async function openDocumentationSearch(page, version) {
+  const trigger = page.getByRole('button', { name: 'Search', exact: true });
+  await trigger.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Search documentation', exact: true });
+  await dialog.waitFor();
+  return {
+    trigger,
+    dialog,
+    input: dialog.getByRole('searchbox', { name: 'Search ' + version, exact: true }),
+  };
+}
+
 async function waitForVersionDocument(page, previousTimeOrigin, expectedPath) {
   // A History API event can arrive before the full replacement document loads.
   await page.waitForFunction(({ previousTimeOrigin, expectedPath }) =>
@@ -142,7 +154,7 @@ async function verifyCompactNavigation(page, origin, manifest, record) {
   await opener.click();
   const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
   await drawer.waitFor();
-  await drawer.getByRole('searchbox').focus();
+  await versionControls(drawer).picker.focus();
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open Sidebar');
@@ -161,14 +173,22 @@ async function verifyCompactNavigation(page, origin, manifest, record) {
   }
 }
 
-async function openVersionWithKeyboard(page, scope, key, version, destination) {
+async function openVersionWithKeyboard(page, current, key, version, destination, compact = false) {
+  const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
+  const menu = page.getByRole('button', { name: 'Open Sidebar', exact: true });
+  const scope = compact ? drawer : page;
   const { picker, open } = versionControls(scope);
-  const current = await picker.inputValue();
-  const search = scope.getByRole('searchbox', { name: 'Search ' + current, exact: true });
-  const glossary = scope.getByRole('link', { name: 'Glossary (' + current + ')', exact: true });
-  await search.fill('glossary');
+  const search = await openDocumentationSearch(page, current);
+  const glossary = search.dialog.getByRole('link', { name: 'Glossary (' + current + ')', exact: true });
+  await search.input.fill('glossary');
   await glossary.waitFor();
+  await closeDocumentationSearch(page, search);
+  if (compact) {
+    await menu.press('Enter');
+    await drawer.waitFor();
+  }
   const before = await page.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }));
+  assert.equal(await picker.inputValue(), current);
   assert.ok(await open.isDisabled(), 'Open version is disabled before a version is selected');
   await picker.focus();
   await page.keyboard.press(key);
@@ -179,9 +199,20 @@ async function openVersionWithKeyboard(page, scope, key, version, destination) {
     'Tab moves from the picker to Open version');
   assert.deepEqual(await page.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin })), before,
     'Changing the version leaves the current document and URL in place');
-  assert.equal(await search.inputValue(), 'glossary', 'The current version search keeps its query');
-  assert.ok(await glossary.isVisible(), 'Search results stay scoped to the displayed version');
-  await page.keyboard.press('Enter');
+  if (compact) {
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+  }
+  const reopened = await openDocumentationSearch(page, current);
+  assert.equal(await reopened.input.inputValue(), 'glossary', 'The current version search keeps its query');
+  await glossary.waitFor({ state: 'visible' });
+  await closeDocumentationSearch(page, reopened);
+  if (compact) {
+    await menu.press('Enter');
+    await drawer.waitFor();
+  }
+  assert.equal(await picker.inputValue(), version, 'The pending version is still selected');
+  await open.press('Enter');
   await waitForVersionDocument(page, before.timeOrigin, destination);
 }
 
@@ -193,7 +224,7 @@ async function verifyDeliberateVersionNavigation(page, origin, manifest) {
   const currentTopic = topicRoute(manifest.latest, topic);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(origin + currentTopic);
-  await openVersionWithKeyboard(page, page, latestIndex > 1 ? 'ArrowUp' : 'ArrowDown', historical.version, sameTopic);
+  await openVersionWithKeyboard(page, manifest.latest, latestIndex > 1 ? 'ArrowUp' : 'ArrowDown', historical.version, sameTopic);
   assert.equal(await versionControls(page).picker.inputValue(), historical.version);
   const currentGuide = page.getByRole('link', { name: 'Read the current release guide', exact: true });
   assert.equal(await currentGuide.getAttribute('href'), currentTopic, 'Archive return stays on the same topic');
@@ -206,10 +237,7 @@ async function verifyDeliberateVersionNavigation(page, origin, manifest) {
   assert.ok(missingTopic, 'The retained versions provide a missing topic case');
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto(origin + topicRoute(source.version, missingTopic));
-  await page.getByRole('button', { name: 'Open Sidebar', exact: true }).press('Enter');
-  const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
-  await drawer.waitFor();
-  await openVersionWithKeyboard(page, drawer, 'End', target.version, topicRoute(target.version, 'index'));
+  await openVersionWithKeyboard(page, source.version, 'End', target.version, topicRoute(target.version, 'index'), true);
   assert.equal(new URL(page.url()).searchParams.get('missing'), missingTopic);
   const notice = page.getByRole('status').filter({ hasText: missingTopic });
   await notice.waitFor();
@@ -291,6 +319,102 @@ async function verifyFirstRunDocumentation(page, origin, manifest, record) {
   }
 }
 
+async function closeDocumentationSearch(page, search) {
+  await page.keyboard.press('Escape');
+  await search.dialog.waitFor({ state: 'hidden' });
+  await search.trigger.and(page.locator(':focus')).waitFor();
+}
+
+async function verifyDocumentationSearch(page, origin, manifest) {
+  const version = manifest.latest;
+  const indexPath = origin + '/search/' + version + '.json';
+  const topic = slug => topicRoute(version, slug);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    let releaseIndex;
+    const indexMayRespond = new Promise(resolve => { releaseIndex = resolve; });
+    const delayIndex = async route => {
+      await indexMayRespond;
+      await route.continue();
+    };
+    await page.route(indexPath, delayIndex);
+    try {
+      await page.goto(origin + topic('index'));
+      const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
+      await drawer.waitFor({ state: 'hidden' });
+      const trigger = page.getByRole('button', { name: 'Search', exact: true });
+      await trigger.waitFor();
+      await assertFirstScreen(trigger, page, 'Search at ' + viewport.width + 'px');
+
+      const search = await openDocumentationSearch(page, version);
+      const { dialog, input } = search;
+      const status = dialog.getByRole('status');
+      const results = dialog.getByRole('list', { name: 'Search results', exact: true });
+      const links = results.getByRole('link');
+      await dialog.getByText('Search ' + version, { exact: true }).waitFor();
+      await input.and(page.locator(':focus')).waitFor();
+      await input.fill('sidecar');
+      await status.filter({ hasText: 'Loading search index' }).waitFor();
+      assert.equal(await links.count(), 0, 'No result is shown while the index is loading');
+      releaseIndex();
+      await status.filter({ hasText: /\d+ results? in / }).waitFor();
+      const metadata = topic('metadata-and-sidecars');
+      assert.equal(await links.first().getAttribute('href'), metadata,
+        'The sidecar title outranks incidental body mentions');
+      const context = await results.locator('li').first().locator('.docs-search-context').textContent();
+      assert.match(context, /sidecars?/i);
+      assert.ok(context.length <= 160, 'Search result context is a short excerpt');
+
+      for (const [query, slugs] of [
+        ['download', ['installation-and-distribution']],
+        ['schema', ['schema', 'release-record-schema']],
+        ['platform matrix', ['platform-matrix']],
+      ]) {
+        await input.fill(query);
+        for (const slug of slugs) {
+          await links.and(results.locator('a[href="' + topic(slug) + '"]')).waitFor();
+        }
+        const versions = await links.evaluateAll(matches =>
+          matches.map(match => new URL(match.href).pathname.split('/')[2]));
+        assert.ok(versions.every(match => match === version), 'Every search result stays in the displayed version');
+      }
+
+      await input.fill('zzznomatchingdocumentation');
+      await status.filter({ hasText: 'No matches in ' + version }).waitFor();
+      assert.equal(await links.count(), 0);
+      await input.clear();
+      await status.filter({ hasText: 'Enter a search term.' }).waitFor();
+      assert.equal(await links.count(), 0);
+      await closeDocumentationSearch(page, search);
+
+      const reopened = await openDocumentationSearch(page, version);
+      await reopened.input.fill('sidecar');
+      await links.first().waitFor();
+      await page.keyboard.press('Tab');
+      assert.ok(await links.first().evaluate(element => element === document.activeElement),
+        'Tab moves from the search field to the top result');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(origin + metadata);
+    } finally {
+      releaseIndex();
+      await page.unroute(indexPath, delayIndex);
+    }
+
+    const failIndex = route => route.fulfill({ status: 503 });
+    await page.route(indexPath, failIndex);
+    try {
+      await page.goto(origin + topic('index'));
+      const search = await openDocumentationSearch(page, version);
+      await search.input.fill('schema');
+      await search.dialog.getByRole('status').filter({ hasText: 'Search is unavailable.' }).waitFor();
+      assert.equal(await search.dialog.getByRole('list', { name: 'Search results', exact: true }).count(), 0);
+      await closeDocumentationSearch(page, search);
+    } finally {
+      await page.unroute(indexPath, failIndex);
+    }
+  }
+}
+
 async function verifyLandingWithoutJavaScript(browser, origin, record) {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   try {
@@ -336,8 +460,10 @@ export async function testReleaseSite({
         assert.ok(response.ok());
         const entries = await response.json();
         assert.ok(entries.length && entries.every(entry => entry.version === snapshot.version));
-        await page.getByLabel('Search ' + snapshot.version, { exact: true }).first().fill('glossary');
-        await page.getByRole('link', { name: 'Glossary (' + snapshot.version + ')', exact: true }).waitFor();
+        const search = await openDocumentationSearch(page, snapshot.version);
+        await search.input.fill('glossary');
+        await search.dialog.getByRole('link', { name: 'Glossary (' + snapshot.version + ')', exact: true }).waitFor();
+        await closeDocumentationSearch(page, search);
 
         const representative = (snapshot.additionalSchemas ?? [])[0]?.topic ??
           (snapshot.schema ? 'schema' : snapshot.topics[0]);
@@ -364,10 +490,12 @@ export async function testReleaseSite({
       await verifyCompactNavigation(page, server.url, manifest, record);
       await verifyDeliberateVersionNavigation(page, server.url, manifest);
       await verifyFirstRunDocumentation(page, server.url, manifest, record);
+      await verifyDocumentationSearch(page, server.url, manifest);
       await verifyLandingWithoutJavaScript(browser, server.url, record);
       checks.push('responsive hero and task links in both themes', 'mobile reflow, skip link, tab order and drawer focus return',
         'deliberate desktop and mobile version switching, same-topic return and explicit fallback',
         'first-run documentation from the landing page and direct entry', 'grouped chapters, active topic and version index link',
+        'desktop and mobile search discovery, ranking, excerpts, keyboard and search states',
         'package availability without JavaScript');
       if (record) checks.push('native table semantics and keyboard scrolling');
     }
