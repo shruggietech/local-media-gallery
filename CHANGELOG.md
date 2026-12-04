@@ -4,12 +4,14 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.6]
+
+### Changed
+
 - Open recognized sidecars by filename in a dedicated Details modal. Read
   formatted, highlighted and foldable JSON, or copy the full native path
   and the original file text. Compatible older MakeIndex files also open
   in the modal and retain their Advanced ExifTool view.
-
-### Changed
 
 - Settings opens in a near-full-window modal from the right side of the
   toolbar. The header has a close icon and the footer has a red Quit button.

@@ -14,7 +14,7 @@ Check the Windows executable’s version in **Properties → Details** in File
 Explorer. On Linux, run `./LocalMediaGallery --version`.
 
 Place the executable alongside the media. Automatic launch prioritizes the
-[recognized media subfolders](../../docs/v0.4.5/gallery-lifecycle.md#open-a-folder).
+[recognized media subfolders](../../docs/v0.4.6/gallery-lifecycle.md#open-a-folder).
 If none are present, it scans the executable directory. Choose **Open folder**
 in the toolbar to scan an entire folder. **Folder path** accepts a path directly
 if the native picker is unavailable.
@@ -26,8 +26,7 @@ discovers additions and removals.
 
 Gallery indexes, favorites, and presentation preferences are kept in a
 private per-device profile. You can move or share the media folder and
-rediscover it on another computer. Select **Settings → Quit Local Media
-Gallery** to stop the local host. Closing the app window also allows the
+rediscover it on another computer. Select **Settings → Quit** to stop the local host. Closing the app window also allows the
 host to stop after sustained inactivity.
 
 Read or save license notices from **Settings**. The release's
@@ -38,7 +37,10 @@ beside the archive.
 ## Schema sidecars
 
 Viewer **Details** reads recognized JSON sidecars beside the active media
-file. For `photo.webp`, it tries these filenames in order and uses the
+file. Open a filename under **Sidecar files** to read its JSON in a modal.
+The reader supports highlighting, folding, and access to the original text.
+**Copy Path** copies the full path and **Copy Data** copies the original file
+text. For `photo.webp`, the viewer tries these filenames in order and uses the
 first valid file for each schema.
 
 | Schema | First | Second | Third | Fourth |
@@ -47,7 +49,11 @@ first valid file for each schema.
 | Meta | `photo.webp_meta.json` | `photo.meta.json` | `photo.webp.meta.json` | `photo_meta.json` |
 | Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` | `photo.webp.Nastia.json` | `photo_Nastia.json` |
 
-Each accepted sidecar has a collapsed section for its raw JSON. A Meta file record also shows **Original filename** from `Name` and present **Advanced** ExifTool entries. If none of the Meta patterns yields an accepted record, a historical `photo.webp_meta.json` can still supply those two fields. The viewer reads the original files in place, with a 16 MiB limit per sidecar.
+A Meta file record also shows **Original filename** from `Name` and any
+**Advanced ExifTool** entries inside the Meta modal. Compatible historical
+`photo.webp_meta.json` files can still provide both fields and open in the
+same full-source viewer. The viewer reads files in place, with a 16 MiB limit
+per sidecar.
 
 To enroll another format, add a Draft 2020-12 `<type>.schema.json` file to
 [`sidecar-schemas/`](sidecar-schemas/). Use a lowercase type containing
