@@ -14,7 +14,7 @@ Check the Windows executable’s version in **Properties → Details** in File
 Explorer. On Linux, run `./LocalMediaGallery --version`.
 
 Place the executable alongside the media. Automatic launch prioritizes the
-[recognized media subfolders](../../docs/v0.4.6/gallery-lifecycle.md#open-a-folder).
+[recognized media subfolders](../../docs/v0.4.7/gallery-lifecycle.md#open-a-folder).
 If none are present, it scans the executable directory. Choose **Open folder**
 in the toolbar to scan an entire folder. **Folder path** accepts a path directly
 if the native picker is unavailable.
