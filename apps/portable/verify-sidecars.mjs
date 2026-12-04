@@ -464,6 +464,9 @@ export async function verifyPortableSidecars(target, archive) {
     assert.equal(enlargedCompactSize, desktopCompactSize * 2, "Compact text respects 200% text sizing");
     report.checks.push("Settings stays centered and near full-window, with a right-aligned trigger, top-right X, bottom red Quit, bounded body scrolling, fade-up and reduced motion, and working keyboard focus/dismissal");
     report.checks.push("Active and disabled cursor affordances, nested icon and label hit targets, folder, filter, gallery, viewer and Settings controls, and editable text cursors");
+    const folderSidebar = page.getByRole("navigation", { name: "Folders", exact: true });
+    if (await folderSidebar.isVisible()) await card("Toggle folders").click();
+    await folderSidebar.waitFor({ state: "hidden" });
     report.fixture = redFixture + " at " + narrowViewport.width + "px and 200% text size";
     await card(redFixture).click();
     const [narrow] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
