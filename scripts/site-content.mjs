@@ -68,6 +68,10 @@ export function renderMarkdown(source, resolveLink) {
   const headings = [];
   const counts = new Map();
   const text = [];
+  md.renderer.rules.table_open = () =>
+    '<div class="table-scroll-frame"><p class="table-scroll-hint">Scroll horizontally if needed.</p>\n' +
+    '<div class="table-scroll" role="group" aria-label="Scrollable table" tabindex="0"><table>\n';
+  md.renderer.rules.table_close = () => '</table></div></div>\n';
   md.renderer.rules.fence = (tokens, index) => {
     const token = tokens[index];
     const language = token.info.trim().split(/\s/)[0];

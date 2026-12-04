@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Changed
+
+- Put the current Windows and Linux downloads first on the website and link
+  the homepage walkthrough to the relevant guides.
+- Align mobile site navigation with keyboard order and show a scrolling
+  hint for wide documentation tables.
+
 ### Fixed
 
 - Include the PrismJS license in the portable viewer’s embedded notices.

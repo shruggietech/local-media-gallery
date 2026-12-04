@@ -12,19 +12,220 @@ export async function selectDocumentationVersion(page,version,expectedPath){
  await page.getByLabel('Documentation version',{exact:true}).first().selectOption(version);
  await page.waitForFunction(({previousTimeOrigin,expectedPath})=>performance.timeOrigin!==previousTimeOrigin&&window.location.pathname===expectedPath&&document.readyState==='complete',{previousTimeOrigin,expectedPath});
 }
-export async function testReleaseSite({outputRoot,manifest,record=null}){
- process.env.PLAYWRIGHT_BROWSERS_PATH??=path.join(root,'.local/browsers');const {chromium}=await import('playwright');const server=await serve(outputRoot),browser=await chromium.launch({headless:true,channel:'chromium',executablePath:process.env.GALLERY_SITE_BROWSER});const errors=[];
- try{const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});page.on('pageerror',e=>errors.push(e.message));
-  for(const snapshot of manifest.snapshots){await page.goto(server.url+topicRoute(snapshot.version,'index'));assert.ok(await page.locator('h1').isVisible());const response=await page.request.get(server.url+'/search/'+snapshot.version+'.json');assert.ok(response.ok());const entries=await response.json();assert.ok(entries.length&&entries.every(e=>e.version===snapshot.version));const search=page.getByLabel('Search '+snapshot.version,{exact:true}).first();await search.fill('glossary');await page.getByRole('link',{name:'Glossary ('+snapshot.version+')',exact:true}).waitFor();
-   const representative=(snapshot.additionalSchemas??[])[0]?.topic??(snapshot.schema?'schema':snapshot.topics[0]);for(const other of manifest.snapshots){await page.goto(server.url+topicRoute(snapshot.version,representative));const present=snapshotTopics(other).includes(representative);await selectDocumentationVersion(page,other.version,topicRoute(other.version,present?representative:'index'));if(!present)await page.getByRole('status').filter({hasText:representative}).waitFor();}
+async function assertFirstScreen(locator, page, label) {
+  const box = await locator.boundingBox();
+  const view = page.viewportSize();
+  assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width &&
+    box.y + box.height <= view.height, label + ' is in the first viewport');
+}
+
+async function verifyLanding(page, origin, manifest, record) {
+  const actions = page.locator('.landing-actions');
+  const documentation = actions.getByRole('link', { name: 'Read the documentation', exact: true });
+  const download = actions.getByRole('link', { name: 'Download latest release', exact: true });
+  const primary = actions.locator('.primary-link');
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto(origin + '/');
+    for (const theme of ['light', 'dark']) {
+      await page.getByLabel('Reading theme').selectOption(theme);
+      await page.waitForFunction(
+        token => document.documentElement.classList.contains(token),
+        theme === 'light' ? 'bb-light' : 'dark',
+      );
+      await page.evaluate(() => document.fonts.ready);
+      assert.equal(await actions.locator('a').first().and(record ? download : documentation).count(), 1,
+        'The intended primary action comes first');
+      assert.equal(await primary.count(), 1, 'The hero has one primary link');
+      assert.equal(await primary.getAttribute('href'), record ? '#availability' : '/docs/');
+      assert.equal(await documentation.getAttribute('href'), '/docs/');
+      await assertFirstScreen(primary, page, viewport.width + 'px ' + theme + ' primary action');
+      await assertFirstScreen(documentation, page, viewport.width + 'px ' + theme + ' documentation action');
+    }
   }
-  await page.goto(server.url+'/docs/latest/');
-  assert.ok((await page.locator('body').innerText()).includes(manifest.latest));
-  await page.goto(server.url+'/');
-  const links=await page.locator('a[href*="/releases/download/"]').evaluateAll(nodes=>nodes.map(n=>n.href));
-  const expected=record?.artifacts.filter(asset=>asset.role==='package'||(record.formatVersion===2&&asset.role==='checksums'))??[];
-  assert.deepEqual(links.sort(),expected.map(asset=>asset.url).sort(),'Latest downloads match canonical release assets');
-  assert.deepEqual(errors,[]);
-  return {result:'pass',versions:manifest.snapshots.map(s=>s.version),checks:['rendered versions','version-scoped browser search','schema topic preservation','explicit missing topic','latest alias','actual download identity']};
- }finally{await browser.close();await server.close();}
+  assert.match(await page.getByRole('heading', { level: 1 }).innerText(), /local\s+photos\s+and\s+videos/i);
+  const links = [
+    ['Open a folder', 'gallery-lifecycle', '#open-a-folder'],
+    ['Find media', 'browsing-and-playback', '#find-media'],
+    ['Open an item', 'browsing-and-playback', '#open-an-item'],
+  ];
+  const destinations = [];
+  for (const [label, topic, fragment] of links) {
+    const link = page.locator('.workflow').getByRole('link', { name: label, exact: true });
+    const destination = new URL(await link.getAttribute('href'), origin);
+    assert.equal(destination.origin, origin);
+    assert.equal(destination.pathname, topicRoute(manifest.latest, topic));
+    if (record) assert.equal(destination.hash, fragment);
+    destinations.push(destination);
+  }
+  if (record) {
+    assert.equal(await download.count(), 1);
+    assert.ok(await page.getByRole('link', { name: 'Windows x64 ZIP', exact: true }).isVisible());
+    assert.ok(await page.getByRole('link', { name: 'Linux x64 tar.gz', exact: true }).isVisible());
+    assert.equal(await page.getByRole('link', { name: 'Release notes', exact: true }).getAttribute('href'),
+      record.publication.htmlUrl);
+    assert.equal(await page.getByRole('link', { name: 'SHA-256 checksum file', exact: true }).getAttribute('href'),
+      record.artifacts.find(asset => asset.role === 'checksums')?.url);
+  } else {
+    assert.equal(await download.count(), 0);
+    assert.match(await page.locator('.availability-note').textContent(), /no packages have been published/i);
+  }
+  for (const destination of destinations) {
+    await page.goto(destination.href);
+    if (destination.hash) assert.equal(await page.locator(destination.hash).count(), 1, 'Task heading exists');
+  }
+}
+
+async function verifyCompactNavigation(page, origin, manifest, record) {
+  const installation = topicRoute(manifest.latest, 'installation-and-distribution');
+  const index = topicRoute(manifest.latest, 'index');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const route of ['/', index, installation]) {
+      await page.goto(origin + route);
+      for (const textSize of ['100%', '200%']) {
+        if (textSize === '200%') await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        assert.ok(await page.evaluate(() =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.querySelector('.bb-app-frame__scroll').scrollWidth <= innerWidth + 1,
+        ), 'Page reflows at ' + width + 'px and ' + textSize + ' text on ' + route);
+      }
+    }
+
+    await page.goto(origin + '/');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').textContent(), 'Skip to content');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator(':focus').getAttribute('id'), 'bb-main');
+    const header = page.locator('.site-header');
+    const order = [
+      header.getByRole('link', { name: 'Local Media Gallery home', exact: true }),
+      header.getByRole('combobox', { name: 'Reading theme', exact: true }),
+      ...['Documentation', 'Changelog', 'Support'].map(name => header.getByRole('link', { name, exact: true })),
+    ];
+    const [, themeBox, docsBox] = await Promise.all(order.map(link => link.boundingBox()));
+    assert.ok(themeBox && docsBox && themeBox.y < docsBox.y, 'Theme appears before the compact navigation row');
+    await order[0].focus();
+    for (const control of order.slice(1)) {
+      await page.keyboard.press('Tab');
+      assert.ok(await control.evaluate(element => document.activeElement === element), 'Forward tab order matches the header');
+      assert.notEqual(await control.evaluate(element => getComputedStyle(element).outlineStyle), 'none');
+    }
+    for (const control of order.slice(0, -1).reverse()) {
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await control.evaluate(element => document.activeElement === element), 'Reverse tab order matches the header');
+    }
+  }
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto(origin + installation);
+  const opener = page.getByRole('button', { name: 'Open Sidebar', exact: true });
+  await opener.click();
+  const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
+  await drawer.waitFor();
+  await drawer.getByRole('searchbox').focus();
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open Sidebar');
+
+  if (record) {
+    const group = page.getByRole('group', { name: 'Scrollable table', exact: true }).filter({
+      has: page.getByRole('columnheader', { name: 'Archive', exact: true }),
+    });
+    await group.scrollIntoViewIfNeeded();
+    assert.ok(await group.locator('table').isVisible(), 'Native table remains present');
+    assert.ok(await page.getByText('Scroll horizontally if needed.', { exact: true }).first().isVisible());
+    await group.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('table-scroll') &&
+      document.activeElement.scrollLeft > 0);
+  }
+}
+
+async function verifyLandingWithoutJavaScript(browser, origin, record) {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(origin + '/');
+    if (record) {
+      await page.getByRole('link', { name: 'Download latest release', exact: true }).press('Enter');
+      await page.waitForURL(url => url.hash === '#availability');
+      for (const asset of record.artifacts.filter(row => row.role === 'package')) {
+        assert.ok(await page.locator('a').filter({ visible: true }).evaluateAll(
+          (links, url) => links.some(link => link.href === url), asset.url,
+        ), 'The direct package link works without JavaScript');
+      }
+    } else {
+      assert.equal(await page.locator('a[href*="/releases/download/"]').count(), 0);
+      await page.locator('.landing-actions').getByRole('link', { name: 'Read the documentation', exact: true }).click();
+      await page.waitForURL(url => url.pathname === '/docs/');
+      assert.ok(await page.locator('h1').isVisible(), 'The no-release documentation link works without JavaScript');
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+export async function testReleaseSite({
+  outputRoot, manifest, record = null, includeVersionMatrix = true, includeSiteUX = false,
+}) {
+  process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(root, '.local/browsers');
+  const { chromium } = await import('playwright');
+  const server = await serve(outputRoot);
+  const browser = await chromium.launch({
+    headless: true, channel: 'chromium', executablePath: process.env.GALLERY_SITE_BROWSER,
+  });
+  const errors = [];
+  const checks = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    page.on('pageerror', error => errors.push(error.message));
+    if (includeVersionMatrix) {
+      for (const snapshot of manifest.snapshots) {
+        await page.goto(server.url + topicRoute(snapshot.version, 'index'));
+        assert.ok(await page.locator('h1').isVisible());
+        const response = await page.request.get(server.url + '/search/' + snapshot.version + '.json');
+        assert.ok(response.ok());
+        const entries = await response.json();
+        assert.ok(entries.length && entries.every(entry => entry.version === snapshot.version));
+        await page.getByLabel('Search ' + snapshot.version, { exact: true }).first().fill('glossary');
+        await page.getByRole('link', { name: 'Glossary (' + snapshot.version + ')', exact: true }).waitFor();
+
+        const representative = (snapshot.additionalSchemas ?? [])[0]?.topic ??
+          (snapshot.schema ? 'schema' : snapshot.topics[0]);
+        for (const other of manifest.snapshots) {
+          await page.goto(server.url + topicRoute(snapshot.version, representative));
+          const present = snapshotTopics(other).includes(representative);
+          await selectDocumentationVersion(page, other.version, topicRoute(other.version, present ? representative : 'index'));
+          if (!present) await page.getByRole('status').filter({ hasText: representative }).waitFor();
+        }
+      }
+      checks.push('rendered versions', 'version-scoped browser search', 'schema topic preservation', 'explicit missing topic');
+    }
+    await page.goto(server.url + '/docs/latest/');
+    assert.ok((await page.locator('body').innerText()).includes(manifest.latest));
+    await page.goto(server.url + '/');
+    const links = await page.locator('a[href*="/releases/download/"]').evaluateAll(nodes => nodes.map(node => node.href));
+    const expected = record?.artifacts.filter(asset =>
+      asset.role === 'package' || (record.formatVersion === 2 && asset.role === 'checksums'),
+    ) ?? [];
+    assert.deepEqual(links.sort(), expected.map(asset => asset.url).sort(), 'Latest downloads match canonical release assets');
+    checks.push('latest alias', 'actual download identity');
+    if (includeSiteUX) {
+      await verifyLanding(page, server.url, manifest, record);
+      await verifyCompactNavigation(page, server.url, manifest, record);
+      await verifyLandingWithoutJavaScript(browser, server.url, record);
+      checks.push('responsive hero and task links in both themes', 'mobile reflow, skip link, tab order and drawer focus return',
+        'package availability without JavaScript');
+      if (record) checks.push('native table semantics and keyboard scrolling');
+    }
+    assert.deepEqual(errors, []);
+    return {
+      result: 'pass',
+      versions: includeVersionMatrix ? manifest.snapshots.map(snapshot => snapshot.version) : [manifest.latest],
+      checks,
+    };
+  } finally {
+    await browser.close();
+    await server.close();
+  }
 }
