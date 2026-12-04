@@ -66,5 +66,9 @@ jobs:
           persist-credentials: false
       - name: Resolve the locked Linux dependency graph
         run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+      - name: Install the GLib build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libglib2.0-dev
       - name: Verify the vendored GLib fix in release mode
         run: cargo test --release --locked -p gallery-core --test glib_variant_iter
