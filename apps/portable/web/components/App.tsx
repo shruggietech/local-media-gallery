@@ -2,7 +2,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { AppFrame, Button, Field, FormControls } from "@brand/web/react/server";
+import { AppFrame, Field, FormControls } from "@brand/web/react/server";
 import { api, assetKey } from "@/lib/api";
 import { collator } from "@/lib/format";
 import type { Asset, Config, MediaFacts, Snapshot } from "@/lib/types";
@@ -321,14 +321,11 @@ export default function App() {
       </label>
     </div>
     <LicenseNotices />
-    <div className="settings-session">
-      <Button variant="secondary" onClick={() => void quit()}>Quit Local Media Gallery</Button>
-    </div>
   </>;
   const toolbar = <Toolbar cfg={cfg} update={update} query={query} setQuery={setQuery} searchRef={search}
     shown={items.length} total={indexedAssets.length} scanning={scanning} root={snapshot.root}
     sidebarOpen={sidebarOpen} toggleSidebar={() => setSidebarOpen(value => !value)}
-    onOpenFolder={() => setPicker(true)} onRefresh={() => void refresh()} settings={settings}
+    onOpenFolder={() => setPicker(true)} onRefresh={() => void refresh()} onQuit={() => void quit()} settings={settings}
     status={status} problem={error || scanError} dismiss={error ? () => setError("") : undefined} />;
 
   return <AppFrame host="browser" layout="full-bleed" header={toolbar}>

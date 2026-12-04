@@ -148,7 +148,7 @@ export async function linuxLaunch(archive) {
     };
     const quit = async page => {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const button = page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Quit Local Media Gallery", exact: true });
+      const button = page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Quit", exact: true });
       // Quit can close the native window while the click event is still returning.
       await button.click().catch(error => { if (!page.isClosed()) throw error; });
       assert.deepEqual(await withDeadline(ended, 10000, "Application Quit"), { code: 0, signal: null });

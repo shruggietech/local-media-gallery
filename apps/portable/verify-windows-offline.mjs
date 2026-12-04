@@ -74,6 +74,7 @@ async function verifyLaunches(executable, evidence, count) {
   await mkdir(evidence);
   await powershell("verify-windows-launch.ps1", [
     "-Executable", executable, "-EvidenceDirectory", evidence, "-ImageLaunches", String(count),
+    "-QuitButtonLabel", "Quit Local Media Gallery",
   ], { timeout: 240000 });
   const receipt = JSON.parse(await readFile(path.join(evidence, "native-launch.json"), "utf8"));
   assert.equal(receipt.result, "pass");

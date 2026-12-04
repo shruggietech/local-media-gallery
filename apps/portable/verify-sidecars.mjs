@@ -127,39 +127,144 @@ function isMetadata(url) {
 const wideViewport = { width: 1360, height: 850 };
 const narrowViewport = { width: 390, height: 540 };
 
-async function verifySettingsPosition(page, viewport) {
-  await page.setViewportSize(viewport);
-  const trigger = page.getByRole("button", { name: "Settings", exact: true });
-  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await trigger.focus();
-  const buttonBox = await trigger.boundingBox();
-  assert.ok(buttonBox, "Settings trigger is in view");
-  await trigger.press("Enter");
-  await settings.waitFor();
-  await settings.locator(":focus").waitFor();
-  const panel = await settings.boundingBox();
-  assert.ok(panel && panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= viewport.width &&
-    panel.y + panel.height <= viewport.height, "Settings stays within the viewport");
-  assert.ok(panel.x <= buttonBox.x + buttonBox.width + 16 && panel.x + panel.width >= buttonBox.x - 16,
-    "Settings opens on the trigger's side");
-
-  const close = settings.getByRole("button", { name: "Close dialog", exact: true });
-  await close.scrollIntoViewIfNeeded();
-  const closeBox = await close.boundingBox();
-  assert.ok(closeBox && closeBox.x >= panel.x && closeBox.x + closeBox.width <= panel.x + panel.width &&
-    closeBox.y >= panel.y && closeBox.y + closeBox.height <= panel.y + panel.height,
-    "The bottom Close control can scroll into view");
-  await page.keyboard.press("Escape");
-  await settings.waitFor({ state: "hidden" });
-  await trigger.and(page.locator(":focus")).waitFor();
+async function expectCursor(locator, expected, label) {
+  await locator.hover();
+  const actual = await locator.evaluate(element => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    return hit && element.contains(hit) ? getComputedStyle(hit).cursor : null;
+  });
+  assert.ok(expected.includes(actual), label + " cursor was " + actual);
 }
 
-async function verifyAdvancedJson(details, raw) {
+async function verifySettings(page, reducedMotion) {
+  const trigger = page.getByRole("button", { name: "Settings", exact: true });
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await expectCursor(trigger, ["pointer"], "Settings trigger");
+  assert.ok(await trigger.evaluate(button => {
+    const row = button.closest(".toolbar-primary");
+    const padding = Number.parseFloat(getComputedStyle(row).paddingInlineEnd);
+    return Math.abs(row.getBoundingClientRect().right - button.getBoundingClientRect().right - padding) <= 2;
+  }), "Settings sits at the far right of the main toolbar row");
+
+  if (!reducedMotion) {
+    await page.evaluate(() => {
+      document.addEventListener("animationstart", event => {
+        if (!(event.target instanceof HTMLDialogElement) || event.animationName !== "settings-enter") return;
+        const animation = event.target.getAnimations().find(animation => animation.animationName === event.animationName);
+        const keyframes = animation?.effect?.getKeyframes();
+        if (!keyframes || keyframes.length < 2) return;
+        const [first, last] = [keyframes[0], keyframes.at(-1)];
+        const translateY = frame => frame.transform === "none" ? 0 : new DOMMatrixReadOnly(frame.transform).m42;
+        event.target.dataset.entrance = JSON.stringify({
+          fade: Number(first.opacity) < Number(last.opacity),
+          rises: translateY(first) > translateY(last),
+          duration: animation.effect.getTiming().duration,
+        });
+      }, { capture: true });
+    });
+  }
+
+  await trigger.press("Enter");
+  await settings.waitFor();
+  const close = settings.getByRole("button", { name: "Close Settings", exact: true });
+  await close.and(page.locator(":focus")).waitFor();
+  if (reducedMotion) {
+    assert.equal(await settings.evaluate(dialog => getComputedStyle(dialog).animationName), "none",
+      "Reduced motion opens Settings without an entrance animation");
+  } else {
+    const entrance = settings.and(page.locator("[data-entrance]"));
+    await entrance.waitFor();
+    const motion = JSON.parse(await entrance.getAttribute("data-entrance"));
+    assert.ok(motion.fade && motion.rises && motion.duration > 0 && motion.duration <= 300,
+      "Settings entrance fades in and moves upward briefly");
+    await settings.evaluate(dialog => Promise.allSettled(dialog.getAnimations().map(animation => animation.finished)));
+  }
+
+  const viewport = page.viewportSize();
+  const panel = await settings.boundingBox();
+  assert.ok(panel && panel.x > 0 && panel.y > 0 && panel.x + panel.width < viewport.width &&
+    panel.y + panel.height < viewport.height, "Settings keeps a margin on every side");
+  assert.ok(Math.abs(panel.x + panel.width / 2 - viewport.width / 2) <= 2 &&
+    Math.abs(panel.y + panel.height / 2 - viewport.height / 2) <= 2 &&
+    panel.width >= viewport.width * 0.82 && panel.height >= viewport.height * 0.82,
+  "Settings is centered and fills most of the viewport");
+  const quit = settings.getByRole("button", { name: "Quit", exact: true });
+  const closeBox = await close.boundingBox();
+  const quitBox = await quit.boundingBox();
+  assert.ok(closeBox && closeBox.y >= panel.y && closeBox.y - panel.y <= 24 &&
+    closeBox.x + closeBox.width <= panel.x + panel.width + 1 &&
+    panel.x + panel.width - closeBox.x - closeBox.width <= 24,
+    "The Close Settings button is at the top right");
+  assert.equal(await close.locator("svg").count(), 1, "Close Settings displays the close icon");
+  assert.equal((await close.textContent()).trim(), "", "Close Settings has no visible text");
+  assert.ok(quitBox && quitBox.y + quitBox.height > panel.y + panel.height - 24 &&
+    quitBox.y + quitBox.height <= panel.y + panel.height + 1, "Quit is at the bottom inside Settings");
+  assert.ok(await quit.evaluate(button => {
+    const color = document.createElement("span");
+    color.style.color = "var(--bb-action-destructive)";
+    button.append(color);
+    const matches = getComputedStyle(button).backgroundColor === getComputedStyle(color).color;
+    color.remove();
+    return matches;
+  }), "Quit uses the governed destructive color");
+  await close.press("Shift+Tab");
+  await quit.and(page.locator(":focus")).waitFor();
+  await quit.press("Tab");
+  await close.and(page.locator(":focus")).waitFor();
+
+  const checkbox = settings.getByRole("checkbox", { name: "Stretch to fill", exact: true });
+  const noticeSummary = settings.locator("summary").filter({ hasText: /^License notices$/ });
+  await expectCursor(checkbox, ["pointer"], "Preference checkbox");
+  await expectCursor(checkbox.locator("xpath=.."), ["pointer"], "Preference label");
+  await expectCursor(noticeSummary, ["pointer"], "License notices disclosure");
+  await expectCursor(close, ["pointer"], "Close Settings");
+  await expectCursor(quit, ["pointer"], "Quit");
+  await noticeSummary.click();
+  const notice = settings.getByRole("region", { name: "License notice text", exact: true });
+  await notice.filter({ hasText: "END OF TERMS AND CONDITIONS" }).waitFor();
+  const save = settings.getByRole("link", { name: "Save notices", exact: true });
+  await expectCursor(save, ["pointer"], "Save notices");
+  const noticeResponse = await page.request.get(new URL("/licenses.txt", page.url()).href);
+  assert.ok(noticeResponse.ok(), "The packaged host serves notices");
+  assert.equal(await notice.textContent(), await noticeResponse.text(), "Compact notices retain all original text");
+  const compact = await notice.evaluate(pre => {
+    const style = getComputedStyle(pre);
+    return { size: Number.parseFloat(style.fontSize), font: style.fontFamily, selectable: style.userSelect !== "none" };
+  });
+  assert.match(compact.font, /^["']?Geist Mono["']?(?:,|$)/, "Notices use the bundled Geist Mono family");
+  assert.ok(compact.selectable, "License notices stay selectable");
+  if (reducedMotion) {
+    const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
+    assert.equal(download.suggestedFilename(), "LocalMediaGallery-Licenses.txt");
+    assert.equal(await readFile(await download.path(), "utf8"), await noticeResponse.text(),
+      "Saving compact notices preserves the original bytes");
+    await notice.focus();
+    await notice.press("ArrowDown");
+    await page.waitForFunction(() => document.activeElement?.matches(".license-notice-text") &&
+      document.activeElement.scrollTop > 0, undefined, { timeout: 3000 });
+    const body = settings.locator(".settings-body");
+    assert.ok(await body.evaluate(element => element.scrollHeight > element.clientHeight),
+      "Settings body has room to scroll at enlarged text");
+    await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    assert.ok(Math.abs((await close.boundingBox()).y - closeBox.y) <= 1 &&
+      Math.abs((await quit.boundingBox()).y - quitBox.y) <= 1, "Header and Quit remain fixed while the body scrolls");
+    await page.keyboard.press("Escape");
+  } else {
+    await close.click();
+  }
+  await settings.waitFor({ state: "hidden" });
+  await trigger.and(page.locator(":focus")).waitFor();
+  return compact.size;
+}
+
+async function verifyAdvancedJson(details, raw, compactSize) {
   await details.getByText("Original filename", { exact: true }).waitFor();
   await details.getByText(originalName, { exact: true }).waitFor();
   const advanced = details.locator(".viewer-advanced");
   const summary = advanced.locator("summary").filter({ hasText: /^Advanced$/ });
   await summary.waitFor();
+  await expectCursor(summary, ["pointer"], "Metadata disclosure");
   const printed = advanced.locator("pre");
   assert.equal(await advanced.getAttribute("open"), null, "Advanced starts collapsed");
   assert.equal(await printed.isVisible(), false, "Collapsed metadata is hidden");
@@ -193,6 +298,7 @@ async function verifyAdvancedJson(details, raw) {
       whitespace: style.whiteSpace,
       font: style.fontFamily,
       size: Number.parseFloat(style.fontSize),
+      selectable: style.userSelect !== "none",
       sidebarSize: Number.parseFloat(getComputedStyle(sidebar).fontSize),
       sidebarFits: sidebar.scrollWidth <= sidebar.clientWidth + 1,
       hasHorizontalScroll: pre.scrollWidth > pre.clientWidth,
@@ -202,6 +308,8 @@ async function verifyAdvancedJson(details, raw) {
   assert.equal(presentation.whitespace, "pre", "Long JSON lines keep their original line breaks");
   assert.match(presentation.font, /^["']?Geist Mono["']?(?:,|$)/, "Advanced JSON uses the bundled Geist Mono family");
   assert.ok(presentation.size < presentation.sidebarSize, "Advanced JSON is smaller than surrounding metadata");
+  assert.equal(presentation.size, compactSize, "JSON and License notices use the same compact size");
+  assert.ok(presentation.selectable, "JSON stays selectable");
   assert.ok(presentation.sidebarFits && presentation.hasHorizontalScroll, "Long lines overflow only the JSON block");
   assert.deepEqual(Object.keys(presentation.colors).sort(), ["boolean", "key", "null", "number", "punctuation", "string"]);
   assert.ok(new Set(Object.values(presentation.colors)).size >= 3, "JSON syntax tokens have distinct colors");
@@ -218,13 +326,15 @@ async function verifyAdvancedJson(details, raw) {
     "Keyboard scrolling moves the JSON without scrolling the sidebar");
 }
 
-async function verifySchemaPanel(details, title, raw, label = title) {
+async function verifySchemaPanel(details, title, raw, compactSize, label = title) {
   const summary = details.locator("summary").filter({ hasText: new RegExp(`^${title}$`) });
   await summary.waitFor();
   const printed = details.getByRole("region", { name: label + " JSON", exact: true });
   assert.equal(await printed.isVisible(), false, title + " starts collapsed");
   await summary.click();
   await printed.locator('[data-json-token="key"]').first().waitFor();
+  assert.equal(await printed.evaluate(pre => Number.parseFloat(getComputedStyle(pre).fontSize)), compactSize,
+    title + " uses the same compact size as License notices");
   assert.equal(await printed.textContent(), raw, title + " renders the API's complete JSON text");
   assert.equal(await printed.locator("strong").count(), 0, title + " displays markup as text");
 }
@@ -296,7 +406,7 @@ export async function verifyPortableSidecars(target, archive) {
     const channel = target === "windows-x64" ? "msedge" : "chrome";
     browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel }) });
     report.browser = { version: browser.version(), executable: executablePath ? path.basename(executablePath) : channel };
-    const page = await browser.newPage({ viewport: wideViewport, colorScheme: "light" });
+    const page = await browser.newPage({ viewport: wideViewport, colorScheme: "light", reducedMotion: "no-preference" });
     page.setDefaultTimeout(10000);
     const external = new Set();
     await page.route("**/*", route => {
@@ -316,13 +426,22 @@ export async function verifyPortableSidecars(target, archive) {
     const metadataResponse = () => page.waitForResponse(response => isMetadata(response.url()));
 
     await page.goto(address.href);
-    for (const viewport of [wideViewport, narrowViewport]) {
-      report.fixture = "Settings at " + viewport.width + "px";
-      await verifySettingsPosition(page, viewport);
-    }
-    report.checks.push("Settings opens near its trigger, fits wide and narrow windows, and supports keyboard activation, dismissal, and focus return");
-    await page.setViewportSize(wideViewport);
     await page.waitForFunction(() => document.documentElement.classList.contains("bb-light"));
+    await card(redFixture).waitFor();
+    report.fixture = "Settings in a wide light window";
+    const desktopCompactSize = await verifySettings(page, false);
+    assert.equal(desktopCompactSize, 11, "License notices use a compact 11px size at the default text scale");
+    await expectCursor(card("Open folder"), ["pointer"], "Open folder");
+    await expectCursor(card("Toggle folders"), ["pointer"], "Nested toolbar icon");
+    await expectCursor(page.getByRole("combobox", { name: "Media filter", exact: true }), ["pointer"], "Media filter");
+    await expectCursor(page.getByRole("searchbox", { name: "Search", exact: true }), ["auto", "text"], "Search input");
+    await card("Open folder").click();
+    const folderDialog = page.getByRole("dialog", { name: "Open folder", exact: true });
+    await expectCursor(folderDialog.getByRole("button", { name: "Browse…", exact: true }), ["pointer"], "Browse folder");
+    await expectCursor(folderDialog.getByRole("textbox", { name: "Folder path", exact: true }), ["auto", "text"], "Folder path");
+    await page.keyboard.press("Escape");
+    await folderDialog.waitFor({ state: "hidden" });
+    await expectCursor(card(redFixture), ["pointer"], "Gallery item hit target");
 
     report.fixture = redFixture;
     await card(redFixture).click();
@@ -332,18 +451,31 @@ export async function verifyPortableSidecars(target, archive) {
     assert.equal(valid.status(), 200, redFixture);
     const { exifTool: raw, sidecars: legacySections } = await valid.json();
     assert.deepEqual(legacySections ?? [], [], "Legacy MakeIndex preserves Advanced without a schema-valid raw section");
-    await verifyAdvancedJson(sidebar(redFixture), raw);
+    await expectCursor(detailButton(redFixture, "Previous"), ["not-allowed", "default"], "Disabled Previous");
+    await expectCursor(detailButton(redFixture, "Close viewer"), ["pointer"], "Viewer close button");
+    await verifyAdvancedJson(sidebar(redFixture), raw, desktopCompactSize);
     await detailButton(redFixture, "Close viewer").click();
     await page.setViewportSize(narrowViewport);
-    await page.emulateMedia({ colorScheme: "dark" });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.waitForFunction(() => !document.documentElement.classList.contains("bb-light"));
-    report.fixture = redFixture + " at " + narrowViewport.width + "px";
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    report.fixture = "Settings in a narrow dark window at 200% text size";
+    const enlargedCompactSize = await verifySettings(page, true);
+    assert.equal(enlargedCompactSize, desktopCompactSize * 2, "Compact text respects 200% text sizing");
+    report.checks.push("Settings stays centered and near full-window, with a right-aligned trigger, top-right X, bottom red Quit, bounded body scrolling, fade-up and reduced motion, and working keyboard focus/dismissal");
+    report.checks.push("Active and disabled cursor affordances, nested icon and label hit targets, folder, filter, gallery, viewer and Settings controls, and editable text cursors");
+    const folderSidebar = page.getByRole("navigation", { name: "Folders", exact: true });
+    if (await folderSidebar.isVisible()) await card("Toggle folders").click();
+    await folderSidebar.waitFor({ state: "hidden" });
+    report.fixture = redFixture + " at " + narrowViewport.width + "px and 200% text size";
     await card(redFixture).click();
     const [narrow] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
     assert.equal(narrow.status(), 200, redFixture);
     assert.equal((await narrow.json()).exifTool, raw, "Reopen returns the same exact ExifTool text");
-    await verifyAdvancedJson(sidebar(redFixture), raw);
-    report.checks.push("Details-only fetch and original filename. Advanced starts collapsed, participates in forward and backward dialog Tab wrapping, preserves exact ExifTool text, and highlights and scrolls without wrapping in wide light and narrow dark layouts");
+    await verifyAdvancedJson(sidebar(redFixture), raw, enlargedCompactSize);
+    report.checks.push("License notices and sidecar JSON use the same compact font in light and dark layouts, preserve selectable and downloadable source, stay keyboard-scrollable, and support 200% text size");
+    report.checks.push("Details-only fetch, original filename, collapsed Advanced by default, forward and backward dialog Tab wrapping, preserved ExifTool text and highlighting with no soft wrapping");
+    await page.evaluate(() => { document.documentElement.style.removeProperty("font-size"); });
     await page.setViewportSize(wideViewport);
 
     let previous = redFixture;
@@ -397,14 +529,14 @@ export async function verifyPortableSidecars(target, archive) {
       assert.equal(await details.locator("details[open]").count(), 0, name + " starts with every metadata section collapsed");
       if (expectedExif) {
         assert.deepEqual(JSON.parse(metadata.exifTool), expectedExif, name + " projects only ExifTool from the selected record");
-        await verifySchemaPanel(details, "Advanced", metadata.exifTool, "ExifTool");
+        await verifySchemaPanel(details, "Advanced", metadata.exifTool, desktopCompactSize, "ExifTool");
       } else {
         assert.equal(metadata?.exifTool, undefined, name + " has no ExifTool projection");
       }
       for (const [title, filename] of Object.entries(expectedFiles)) {
         const { json } = entries.find(entry => entry.title === title);
         assert.equal(json, files.get(filename), title + " preserves the first valid sidecar in schema order");
-        await verifySchemaPanel(details, title, json);
+        await verifySchemaPanel(details, title, json, desktopCompactSize);
       }
       assert.equal(await details.locator("details[open]").count(), sectionCount, name + " sections expand independently");
       previous = name;
@@ -414,7 +546,7 @@ export async function verifyPortableSidecars(target, archive) {
     await detailButton(previous, "Close viewer").click();
     await card("Settings").click();
     await page.getByRole("dialog", { name: "Settings", exact: true })
-      .getByRole("button", { name: "Quit Local Media Gallery", exact: true }).click();
+      .getByRole("button", { name: "Quit", exact: true }).click();
     assert.deepEqual(await withDeadline(ended, 10000, "Sidecar qualification host shutdown"), { code: 0, signal: null });
     for (const [name, data] of files) assert.equal(digest(await readFile(path.join(gallery, name))), digest(data), name + " bytes");
     assert.deepEqual([...external], [], "Sidecar verification stays loopback-only");

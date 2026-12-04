@@ -373,7 +373,7 @@ export async function smoke(target, archive) {
   };
   const stop = async () => {
     await card("Settings").click();
-    await modal("Settings").getByRole("button", { name: "Quit Local Media Gallery" }).click();
+    await modal("Settings").getByRole("button", { name: "Quit", exact: true }).click();
     const result = await withDeadline(ended, 10000, "Portable host shutdown");
     assert.deepEqual(result, { code: 0, signal: null });
   };
