@@ -13,8 +13,9 @@ test('Installed pattern callers bound the recognized upstream amplification bran
  for(const parent of ${JSON.stringify(parents)}){
   const {Minimatch}=createRequire(require.resolve(parent))('minimatch');
   assert.throws(() => new Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}), { name: 'RangeError', message: /^optimizationLevel 2: too many patterns/ });
-  const ordinary=new Minimatch('{x,*}/{0,5,9}',{optimizationLevel:2});
-  assert.equal(ordinary.match('x/5'),true);assert.equal(ordinary.match('y/9'),true);assert.equal(ordinary.match('y/4'),false);assert.equal(ordinary.match('.y/5'),false);
+  const ordinary=new Minimatch('{x,*}/{0..999}',{optimizationLevel:2});
+  assert.equal(ordinary.match('x/0'),true);assert.equal(ordinary.match('y/999'),true);
+  assert.equal(ordinary.match('y/1000'),false);assert.equal(ordinary.match('y/other'),false);assert.equal(ordinary.match('.y/5'),false);
  }
  console.log('three installed callers completed bounded preprocessing');`;
  const result=await promisify(execFile)(process.execPath,['--max-old-space-size=128','-e',script],{cwd:path.resolve(import.meta.dirname,'..'),windowsHide:true,shell:false,timeout:6000,killSignal:'SIGKILL',maxBuffer:65536});
