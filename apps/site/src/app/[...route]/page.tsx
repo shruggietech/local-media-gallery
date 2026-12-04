@@ -55,7 +55,7 @@ function StartHere({ version }: { version: string }) {
   const downloads = portablePlatforms.flatMap((platform) => {
     const archive = release?.artifacts.find((artifact) =>
       artifact.edition === 'portable' && artifact.delivery === 'archive' &&
-      artifact.platform === platform.id && artifact.architecture === 'x64',
+      artifact.platform === platform.id && artifact.architecture === 'x86_64',
     );
     if (!archive) return [];
     const heading = guide?.headings?.find(({ id }) => id === platform.id);

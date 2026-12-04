@@ -505,7 +505,7 @@ svg {
 .docs-start-here {
   padding: clamp(1rem, 3vw, 1.5rem);
   border: var(--bb-border-default) solid var(--border);
-  border-radius: var(--lo-radius-lg);
+  border-radius: var(--lo-radius-md);
   background: var(--card);
 }
 .prose .docs-start-here h2 {
