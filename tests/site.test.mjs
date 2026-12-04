@@ -242,16 +242,33 @@ test('the rendered baseline entry agrees with live publication and unavailable p
   assert.equal(model.release, null);
 });
 
-test('versioned platform policy is schema-validated and rendered with its exact raw source', async () => {
+test('versioned JSON references preserve raw sources and disclosure behavior', async () => {
   const model = await createModel(root);
   const page = model.pages.find(page => page.route === '/docs/v0.0.0/platform-matrix/');
   assert.equal(page.raw, '/raw/v0.0.0/platform-matrix.json');
   assert.match(page.html, /unreleased-proof-policy/);
   assert.match(page.html, /macos-aarch64/);
+  const platform = load(page.html);
+  assert.equal(platform('[data-schema-disclosures]').length, 0);
+  assert.equal(platform('details[open]').length, platform('details').length);
   for (const { version } of [model.manifest.snapshots[0], model.manifest.snapshots.at(-1)]) {
     const schemaResults = searchEntries(model.search, 'schema', version);
-    for (const topic of ['schema', 'release-record-schema'])
-      assert.ok(schemaResults.some(({ href }) => href === `/docs/${version}/${topic}/`));
+    for (const [topic, file] of [['schema', 'local-media-gallery.schema.json'], ['release-record-schema', 'release-record.schema.json']]) {
+      const route = `/docs/${version}/${topic}/`;
+      assert.ok(schemaResults.some(({ href }) => href === route));
+      const schemaPage = model.pages.find(page => page.route === route);
+      assert.equal(schemaPage.raw, `/raw/${version}/${file}`);
+      const $ = load(schemaPage.html);
+      const tree = $('details#schema-726f6f74[open][data-schema-disclosures]');
+      assert.equal(tree.length, 1);
+      const propertiesId = `schema-${Buffer.from('/properties').toString('hex')}`;
+      const properties = tree.find(`details#${propertiesId}`);
+      assert.match(properties.children('summary').text(), /^properties \(\d+ propert(?:y|ies)\)$/);
+      assert.equal(tree.find('details[open]').length, 0);
+      const links = tree.find('a[href^="#schema-"]');
+      if (topic === 'schema') assert.ok(links.length);
+      for (const link of links.toArray()) assert.equal(tree.find($(link).attr('href')).length, 1);
+    }
     const platformResults = searchEntries(model.search, 'platform matrix', version);
     assert.ok(platformResults.some(({ href }) => href === `/docs/${version}/platform-matrix/`));
   }

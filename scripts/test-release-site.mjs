@@ -415,6 +415,114 @@ async function verifyDocumentationSearch(page, origin, manifest) {
   }
 }
 
+async function verifyChangelogNavigation(page, origin, record) {
+  await page.goto(origin + '/changelog/');
+  const releaseHeadings = await page.locator('.source-content h2[id]').evaluateAll(headings =>
+    headings.flatMap(heading => {
+      const version = heading.textContent.trim().match(/^\[?v?(\d+\.\d+\.\d+)\]?(?:\s|$)/u)?.[1];
+      return version ? [{ version, id: heading.id }] : [];
+    }));
+  const latest = releaseHeadings.find(heading => heading.version === record?.version) ?? releaseHeadings[0];
+  const older = releaseHeadings.find(heading => heading.version !== latest?.version);
+  assert.ok(latest && older, 'The changelog has current and older release sections');
+
+  const history = page.getByRole('navigation', { name: 'Release history', exact: true });
+  const jump = history.getByRole('link', { name: /^Jump to latest release/ });
+  const latestHash = '#' + latest.id;
+  assert.equal(await jump.getAttribute('href'), latestHash, 'The jump uses an existing released heading');
+  await jump.press('Enter');
+  await page.waitForURL(url => url.hash === latestHash);
+  await page.locator(`[id="${latest.id}"]:focus`).waitFor();
+
+  const outline = history.locator('details');
+  await outline.locator('summary').filter({ hasText: 'Browse versions' }).press('Enter');
+  const versionLinks = outline.getByRole('link');
+  for (const heading of releaseHeadings) {
+    const link = versionLinks.and(outline.locator('a[href="#' + heading.id + '"]'));
+    assert.ok((await link.innerText()).includes(heading.version), 'The outline names each version');
+  }
+  const olderHash = '#' + older.id;
+  await versionLinks.and(outline.locator('a[href="' + olderHash + '"]')).press('Enter');
+  await page.waitForURL(url => url.hash === olderHash);
+  await page.locator(`[id="${older.id}"]:focus`).waitFor();
+}
+
+const schemaFragment = pointer => '#schema-' + Buffer.from(pointer).toString('hex');
+
+export async function followSchemaReference(page) {
+  const reference = page.locator('.source-content a[href^="#schema-"]').first();
+  const closedAncestors = await reference.evaluate(link => {
+    const ids = [];
+    for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement && !parent.open) ids.unshift(parent.id);
+    }
+    return ids;
+  });
+  for (const id of closedAncestors) await page.locator('#' + id + ' > summary').press('Enter');
+  const href = await reference.getAttribute('href');
+  await reference.press('Enter');
+  await page.waitForURL(url => url.hash === href);
+  return page.locator(href);
+}
+
+async function verifySchemaNavigation(page, origin, version) {
+  const schemas = [
+    { topic: 'schema', file: 'local-media-gallery.schema.json', pointer: '/properties/version/const' },
+    { topic: 'release-record-schema', file: 'release-record.schema.json', pointer: '/properties/artifacts/type' },
+  ];
+  for (const { topic, file, pointer } of schemas) {
+    const route = topicRoute(version, topic);
+    await page.goto(origin + route);
+    const rootGroup = page.locator('details[data-schema-disclosures]');
+    await rootGroup.and(page.locator('[open]')).waitFor();
+    const nestedGroups = rootGroup.locator('details');
+    assert.ok(await nestedGroups.count() > 0, 'The schema has nested disclosures');
+    assert.equal(await nestedGroups.and(page.locator('[open]')).count(), 0,
+      'Only the root is expanded on initial entry');
+
+    const properties = rootGroup.locator('details' + schemaFragment('/properties'));
+    const propertiesSummary = properties.locator(':scope > summary');
+    assert.match(await propertiesSummary.innerText(), /properties/u, 'Name the properties group');
+    await propertiesSummary.press('Enter');
+    await properties.and(page.locator('[open]')).waitFor();
+    const versionSummary = properties.locator(schemaFragment('/properties/version') + ' > summary');
+    assert.match(await versionSummary.innerText(), /^version\b/u, 'Name the nested version group');
+    await propertiesSummary.press('Enter');
+    await properties.and(page.locator(':not([open])')).waitFor();
+
+    const rawPath = '/raw/' + version + '/' + file;
+    const rawLink = page.getByRole('link', { name: /^Read raw source/ });
+    assert.equal(await rawLink.getAttribute('href'), rawPath);
+    const [rawResponse] = await Promise.all([
+      page.waitForResponse(origin + rawPath),
+      rawLink.press('Enter'),
+    ]);
+    await page.waitForURL(origin + rawPath);
+    assert.ok(rawResponse.ok());
+    assert.equal((await rawResponse.json())['x-release-version'], version.slice(1));
+
+    const deepHash = schemaFragment(pointer);
+    await page.goto(origin + route + deepHash);
+    const target = page.locator(deepHash);
+    await target.and(page.locator(':focus')).waitFor();
+    assert.ok(await target.isVisible(), 'Opening a deep link reveals the scalar and its ancestors');
+
+    if (topic === 'schema') {
+      const definition = await followSchemaReference(page);
+      await definition.and(page.locator('details[open]')).waitFor();
+      await definition.locator(':scope > summary').and(page.locator(':focus')).waitFor();
+    }
+  }
+}
+
+async function verifyLongReferenceNavigation(page, origin, manifest, record) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await verifyChangelogNavigation(page, origin, record);
+    await verifySchemaNavigation(page, origin, manifest.latest);
+  }
+}
+
 async function verifyLandingWithoutJavaScript(browser, origin, record) {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   try {
@@ -491,11 +599,13 @@ export async function testReleaseSite({
       await verifyDeliberateVersionNavigation(page, server.url, manifest);
       await verifyFirstRunDocumentation(page, server.url, manifest, record);
       await verifyDocumentationSearch(page, server.url, manifest);
+      await verifyLongReferenceNavigation(page, server.url, manifest, record);
       await verifyLandingWithoutJavaScript(browser, server.url, record);
       checks.push('responsive hero and task links in both themes', 'mobile reflow, skip link, tab order and drawer focus return',
         'deliberate desktop and mobile version switching, same-topic return and explicit fallback',
         'first-run documentation from the landing page and direct entry', 'grouped chapters, active topic and version index link',
         'desktop and mobile search discovery, ranking, excerpts, keyboard and search states',
+        'desktop and mobile changelog jumps, version outline, schema disclosures and links',
         'package availability without JavaScript');
       if (record) checks.push('native table semantics and keyboard scrolling');
     }

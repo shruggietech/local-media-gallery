@@ -7,7 +7,7 @@ import { root } from './run.mjs';
 import { serve } from './static-server.mjs';
 import { coldSamples } from './site-quality.mjs';
 import { createModel } from './site-content.mjs';
-import { openDocumentationSearch } from './test-release-site.mjs';
+import { followSchemaReference, openDocumentationSearch } from './test-release-site.mjs';
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(root, '.local/browsers');
 const { chromium } = await import('playwright');
 const server = process.env.GALLERY_SITE_ORIGIN
@@ -347,7 +347,8 @@ try {
   assert.ok((await page.locator('.alias-note').innerText()).includes(currentVersion));
   await go(`/docs/${currentVersion}/schema/`);
   assert.ok((await page.locator('.prose details').count()) > 10);
-  await page.locator('.prose a[href^="#schema-"]').first().click();
+  const linkedDefinition = await followSchemaReference(page);
+  await linkedDefinition.waitFor();
   await go('/404.html');
   assert.match(await page.locator('h1').innerText(), /Page not found/);
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex');

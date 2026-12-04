@@ -149,17 +149,41 @@ export function validateRelease(record,options={}) {
 
 const pointerSegment = (key) => key.replaceAll('~', '~0').replaceAll('/', '~1');
 const pointerId = (pointer) => `schema-${Buffer.from(pointer || 'root').toString('hex')}`;
-export function renderSchema(value, pointer = '', reference = false) {
+function renderSchemaNode(value, pointer, reference, label) {
   const id = pointerId(pointer);
+  const disclosures = label !== undefined;
   if (value === null || typeof value !== 'object') {
     const text =
       reference && typeof value === 'string' && value.startsWith('#/')
         ? `<a href="#${pointerId(value.slice(1))}">${escape(JSON.stringify(value))}</a>`
         : escape(JSON.stringify(value));
-    return `<span id="${id}">${text}</span>`;
+    const focusable = disclosures ? ' tabindex="-1"' : '';
+    return `<span id="${id}"${focusable}>${text}</span>`;
   }
+
+  const array = Array.isArray(value);
   const entries = Object.entries(value);
-  return `<details open id="${id}"><summary>${Array.isArray(value) ? `Array (${entries.length})` : `Object (${entries.length})`}</summary><dl>${entries.map(([key, child]) => `<div><dt>${escape(key)}</dt><dd>${renderSchema(child, `${pointer}/${pointerSegment(key)}`, key === '$ref' || key === '$dynamicRef')}</dd></div>`).join('')}</dl></details>`;
+  const count = entries.length;
+  const kind = array ? (count === 1 ? 'item' : 'items') : (count === 1 ? 'property' : 'properties');
+  const summary = disclosures ? `${label} (${count} ${kind})` : `${array ? 'Array' : 'Object'} (${count})`;
+  const root = pointer === '';
+  const open = !disclosures || root ? ' open' : '';
+  const marker = disclosures && root ? ' data-schema-disclosures' : '';
+  const members = entries.map(([key, child]) => {
+    const childLabel = disclosures ? (array ? `Item ${Number(key) + 1}` : key || '(empty key)') : undefined;
+    const childReference = key === '$ref' || key === '$dynamicRef';
+    const childHtml = renderSchemaNode(child, `${pointer}/${pointerSegment(key)}`, childReference, childLabel);
+    return `<div><dt>${escape(key)}</dt><dd>${childHtml}</dd></div>`;
+  }).join('');
+  return `<details${open} id="${id}"${marker}><summary>${escape(summary)}</summary><dl>${members}</dl></details>`;
+}
+
+export function renderSchema(value, pointer = '', reference = false) {
+  return renderSchemaNode(value, pointer, reference);
+}
+
+function renderSchemaDisclosures(value) {
+  return renderSchemaNode(value, '', false, 'Schema');
 }
 
 function schemaSearchText(schema) {
@@ -307,7 +331,7 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         version: snapshot.version,
         topic: 'schema',
         title: 'Application JSON Schema',
-        html: `<h1>Application JSON Schema</h1><p>Version ${snapshot.version}. Application contracts do not constrain external sidecars.</p>${renderSchema(schema)}`,
+        html: `<h1>Application JSON Schema</h1><p>Version ${snapshot.version}. Application contracts do not constrain external sidecars.</p>${renderSchemaDisclosures(schema)}`,
         raw: `/raw/${snapshot.version}/local-media-gallery.schema.json`,
       }, schemaSearchText(schema));
     }
@@ -320,7 +344,7 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         version: snapshot.version,
         topic: entry.topic,
         title: entry.title,
-        html: '<h1>' + escape(entry.title) + '</h1>' + renderSchema(schema),
+        html: '<h1>' + escape(entry.title) + '</h1>' + renderSchemaDisclosures(schema),
         raw: rawPath,
       }, schemaSearchText(schema));
     }
