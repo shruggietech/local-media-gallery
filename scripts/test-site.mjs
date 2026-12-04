@@ -7,6 +7,7 @@ import { root } from './run.mjs';
 import { serve } from './static-server.mjs';
 import { coldSamples } from './site-quality.mjs';
 import { createModel } from './site-content.mjs';
+import { openDocumentationSearch } from './test-release-site.mjs';
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= path.join(root, '.local/browsers');
 const { chromium } = await import('playwright');
 const server = process.env.GALLERY_SITE_ORIGIN
@@ -203,10 +204,10 @@ try {
     'Reading theme',
     'Background controls restored',
   );
-  await menu.click();
-  await page.getByLabel(`Search ${currentVersion}`).fill('sidecar');
-  await page.getByRole('link', { name: `Metadata and sidecars (${currentVersion})`, exact: true }).click();
-  assert.match(page.url(), /metadata-and-sidecars/);
+  const search = await openDocumentationSearch(page, currentVersion);
+  await search.input.fill('sidecar');
+  await search.dialog.getByRole('link', { name: `Metadata and sidecars (${currentVersion})`, exact: true }).click();
+  await page.waitForURL(url => url.pathname.endsWith('/metadata-and-sidecars/'));
   await go(`/docs/${currentVersion}/?missing=older-topic`);
   const missingNotice = page.getByRole('status').filter({ hasText: 'older-topic' });
   await missingNotice.waitFor({ timeout: 5000 });
@@ -405,7 +406,9 @@ try {
   await offline.close();
   await context.route('**/search/*.json', (route) => route.abort());
   await go(`/docs/${currentVersion}/overview/`);
-  await page.getByRole('status').filter({ hasText: 'Search is unavailable' }).waitFor();
+  const unavailable = await openDocumentationSearch(page, currentVersion);
+  await unavailable.input.fill('sidecar');
+  await unavailable.dialog.getByRole('status').filter({ hasText: 'Search is unavailable' }).waitFor();
   results.push('No-JavaScript landing/diagrams/code and failed-search chapter fallback');
   assert.deepEqual(failures, [], 'Browser runtime errors');
   await context.close();

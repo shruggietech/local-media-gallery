@@ -37,7 +37,7 @@ export const escape = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const plain = (token) =>
-  (token.children ?? []).map((t) => (t.type === 'image' ? t.content : t.content)).join('');
+  (token.children ?? []).map((t) => t.type.endsWith('break') ? ' ' : t.content).join('');
 const slug = (text) =>
   text
     .toLowerCase()
@@ -162,6 +162,15 @@ export function renderSchema(value, pointer = '', reference = false) {
   return `<details open id="${id}"><summary>${Array.isArray(value) ? `Array (${entries.length})` : `Object (${entries.length})`}</summary><dl>${entries.map(([key, child]) => `<div><dt>${escape(key)}</dt><dd>${renderSchema(child, `${pointer}/${pointerSegment(key)}`, key === '$ref' || key === '$dynamicRef')}</dd></div>`).join('')}</dl></details>`;
 }
 
+function schemaSearchText(schema) {
+  const labels = [schema.title, schema.description].filter((value) => typeof value === 'string' && value);
+  const fields = Object.keys(schema.properties ?? {});
+  const context = fields.length
+    ? 'Defined fields include ' + fields.join(', ')
+    : 'Versioned JSON validation rules';
+  return [...labels, context].join('. ') + '.';
+}
+
 export async function confinedRead(base, relative) {
   assert.ok(
     !path.isAbsolute(relative) &&
@@ -188,6 +197,16 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
   const pages = [];
   const search = [];
   const originals = new Map();
+  function addVersionedPage(page, text = page.text) {
+    pages.push(page);
+    search.push({
+      version: page.version,
+      title: page.title,
+      headings: (page.headings ?? []).filter((heading) => heading.level > 1).map((heading) => heading.title),
+      text,
+      href: page.route,
+    });
+  }
   async function source(sourcePath, route, rawPath, version, capturedPath = sourcePath) {
     const bytes = await confinedRead(base, capturedPath);
     inventory.set(`${version}:${sourcePath}`, route);
@@ -271,23 +290,39 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         const value = JSON.parse(bytes);
         const validateContract = ajv.compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/' + contract.definition });
         assert.ok(validateContract(value), 'Invalid owned contract: ' + ajv.errorsText(validateContract.errors));
-        pages.push({route,version:snapshot.version,topic:contract.topic,title:contract.title,
-          html:'<h1>' + escape(contract.title) + '</h1>' + renderSchema(value),raw:rawPath});
+        const context = contract.topic === 'platform-matrix'
+          ? 'Target platforms, package formats, and host dependencies.'
+          : 'Versioned reference fields include ' + Object.keys(value).join(', ') + '.';
+        addVersionedPage({
+          route,
+          version: snapshot.version,
+          topic: contract.topic,
+          title: contract.title,
+          html: '<h1>' + escape(contract.title) + '</h1>' + renderSchema(value),
+          raw: rawPath,
+        }, context);
       }
-      pages.push({
+      addVersionedPage({
         route: `/docs/${snapshot.version}/schema/`,
         version: snapshot.version,
         topic: 'schema',
         title: 'Application JSON Schema',
         html: `<h1>Application JSON Schema</h1><p>Version ${snapshot.version}. Application contracts do not constrain external sidecars.</p>${renderSchema(schema)}`,
         raw: `/raw/${snapshot.version}/local-media-gallery.schema.json`,
-      });
+      }, schemaSearchText(schema));
     }
     for(const entry of snapshot.additionalSchemas??[]){
       assert.match(entry.topic,/^[a-z][a-z0-9-]*$/);assert.ok(entry.source.startsWith('schemas/'+snapshot.version+'/')&&entry.source.endsWith('.schema.json'));
       const route='/docs/'+snapshot.version+'/'+entry.topic+'/';const rawPath='/raw/'+snapshot.version+'/'+path.posix.basename(entry.source);
       const bytes=await source(entry.source,route,rawPath,snapshot.version);const schema=JSON.parse(bytes);assert.equal(schema['x-release-version'],snapshot.version.slice(1));new Ajv({strict:false,validateFormats:false}).compile(schema);
-      pages.push({route,version:snapshot.version,topic:entry.topic,title:entry.title,html:'<h1>'+escape(entry.title)+'</h1>'+renderSchema(schema),raw:rawPath});
+      addVersionedPage({
+        route,
+        version: snapshot.version,
+        topic: entry.topic,
+        title: entry.title,
+        html: '<h1>' + escape(entry.title) + '</h1>' + renderSchema(schema),
+        raw: rawPath,
+      }, schemaSearchText(schema));
     }
     inventory.set(`${snapshot.version}:CHANGELOG.md`, '/changelog/');
     inventory.set(`${snapshot.version}:SECURITY.md`, '/support/');
@@ -310,18 +345,12 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         (href) => rewriteLink(href, filename, links),
         { currentIndex: topic === 'index' && snapshot.version === manifest.latest },
       );
-      pages.push({
+      addVersionedPage({
         ...rendered,
         route: topicRoute(snapshot.version, topic),
         version: snapshot.version,
         topic,
         raw: `/raw/${snapshot.version}/docs/${topic}.md`,
-      });
-      search.push({
-        version: snapshot.version,
-        title: rendered.title,
-        text: rendered.text,
-        href: topicRoute(snapshot.version, topic),
       });
     }
   }

@@ -14,8 +14,10 @@ import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { DocsPage, DocsBody } from 'fumadocs-ui/page';
 import type { Item, Root } from 'fumadocs-core/page-tree';
 import type { TOCItemType } from 'fumadocs-core/toc';
+import { Button } from '@brand/web/react/server';
 import { DiagramTools } from './diagrams';
 import { CodeTools } from './code-tools';
+import { DocsSearch } from './docs-controls';
 
 const ActiveTopic = createContext('');
 
@@ -173,6 +175,7 @@ export function ReadingShell({
   children,
   indexHref,
   activeHref,
+  version,
 }: {
   tree: Root;
   toc: TOCItemType[];
@@ -180,7 +183,10 @@ export function ReadingShell({
   children: React.ReactNode;
   indexHref: string;
   activeHref: string;
+  version: string;
 }) {
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const [searchRequested, setSearchRequested] = useState(false);
   return (
     <RootProvider theme={{ enabled: false }} search={{ enabled: false }}>
       <ActiveTopic.Provider value={activeHref}>
@@ -201,6 +207,23 @@ export function ReadingShell({
             title: (props) => <a {...props}>Documentation</a>,
             url: indexHref,
             transparentMode: 'none',
+            children: (
+              <div className="docs-search-entry">
+                <Button
+                  variant="secondary"
+                  onClick={(event) => {
+                    const dialog = searchDialog.current;
+                    if (!dialog || dialog.open) return;
+                    event.currentTarget.focus();
+                    dialog.showModal();
+                    dialog.querySelector('input')?.focus();
+                    setSearchRequested(true);
+                  }}
+                >
+                  Search
+                </Button>
+              </div>
+            ),
           }}
           sidebar={{ collapsible: false, prefetch: false, banner: controls, components: { Item: TopicLink } }}
           containerProps={{
@@ -221,6 +244,7 @@ export function ReadingShell({
             <DiagramTools />
           </DocsPage>
         </DocsLayout>
+        <DocsSearch key={version} version={version} dialogRef={searchDialog} requested={searchRequested} />
       </ActiveTopic.Provider>
     </RootProvider>
   );

@@ -57,6 +57,24 @@ test('version selection preserves topics and explains missing topics', () => {
   );
 });
 
+test('documentation search ranks titles, headings, and body within the active version', () => {
+  const entries = [
+    { version: 'v1', title: 'Overview', text: 'Previous text. '.repeat(15) + 'Read the sidecar data.' },
+    { version: 'v1', title: 'Details', headings: ['Reading a sidecar'], text: 'Open the details panel.' },
+    { version: 'v1', title: 'Metadata and sidecars', text: 'The media viewer opens metadata beside the file.' },
+    { version: 'v2', title: 'Sidecar', text: 'Another version.' },
+  ];
+  for (const query of ['sidecar', 'sidecars']) {
+    const results = searchEntries(entries, query, 'v1');
+    assert.deepEqual(results.map(({ title }) => title), ['Metadata and sidecars', 'Details', 'Overview']);
+    assert.match(results.at(-1).excerpt, /Read the sidecar data/);
+    assert.ok(results.every(({ excerpt }) => excerpt.length > 0 && excerpt.length <= 160));
+  }
+  assert.deepEqual(searchEntries(entries, 'sidecar panel', 'v1').map(({ title }) => title), ['Details']);
+  assert.deepEqual(searchEntries(entries, 'missing term', 'v1'), []);
+  assert.deepEqual(searchEntries(entries, '  ', 'v1'), []);
+});
+
 test('schema tree preserves unknown and composed structures with linked local pointers', () => {
   const html = renderSchema({
     $defs: {
@@ -230,6 +248,13 @@ test('versioned platform policy is schema-validated and rendered with its exact 
   assert.equal(page.raw, '/raw/v0.0.0/platform-matrix.json');
   assert.match(page.html, /unreleased-proof-policy/);
   assert.match(page.html, /macos-aarch64/);
+  for (const { version } of [model.manifest.snapshots[0], model.manifest.snapshots.at(-1)]) {
+    const schemaResults = searchEntries(model.search, 'schema', version);
+    for (const topic of ['schema', 'release-record-schema'])
+      assert.ok(schemaResults.some(({ href }) => href === `/docs/${version}/${topic}/`));
+    const platformResults = searchEntries(model.search, 'platform matrix', version);
+    assert.ok(platformResults.some(({ href }) => href === `/docs/${version}/platform-matrix/`));
+  }
   const manifest = structuredClone(model.manifest);
   manifest.snapshots[0].contracts[0].definition = 'notAnOwnedDefinition';
   await assert.rejects(createModel(root, manifest), /Unknown owned contract/);
