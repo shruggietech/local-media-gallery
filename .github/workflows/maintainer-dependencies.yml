@@ -1,0 +1,74 @@
+name: Maintainer dependency inputs
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/maintainer-dependencies.yml
+      - requirements-dev.txt
+      - rust-toolchain.toml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**/Cargo.toml
+      - crates/gallery-core/tests/glib_variant_iter.rs
+      - apps/gallery/src-tauri/Cargo.toml
+      - vendor/glib-0.18.5/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/maintainer-dependencies.yml
+      - requirements-dev.txt
+      - rust-toolchain.toml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**/Cargo.toml
+      - crates/gallery-core/tests/glib_variant_iter.rs
+      - apps/gallery/src-tauri/Cargo.toml
+      - vendor/glib-0.18.5/**
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python pins on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install and validate the full pinned tool environment
+        shell: bash
+        run: |
+          python -m venv .local/maintainer-python
+          if [ "$RUNNER_OS" = Windows ]; then
+            python_path=.local/maintainer-python/Scripts/python.exe
+          else
+            python_path=.local/maintainer-python/bin/python
+          fi
+          "$python_path" -m pip install --disable-pip-version-check --no-input -r requirements-dev.txt
+          "$python_path" -m pip check
+
+  cargo:
+    name: Cargo lock and vendored GLib regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve the locked Linux dependency graph
+        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+      - name: Install the GLib build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libglib2.0-dev
+      - name: Verify the vendored GLib fix in release mode
+        run: cargo test --release --locked -p gallery-core --test glib_variant_iter

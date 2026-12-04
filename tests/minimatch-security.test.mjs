@@ -12,10 +12,10 @@ test('Installed pattern callers bound the recognized upstream amplification bran
  const script=String.raw`const assert=require('node:assert/strict'),{createRequire}=require('node:module');
  for(const parent of ${JSON.stringify(parents)}){
   const {Minimatch}=createRequire(require.resolve(parent))('minimatch');
-  const limited=new Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64});
-  assert.equal(limited.set.length,64,'Generated split patterns remain capped');
+  assert.throws(() => new Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}), { name: 'RangeError', message: /^optimizationLevel 2: too many patterns/ });
   const ordinary=new Minimatch('{x,*}/{0..999}',{optimizationLevel:2});
-  assert.equal(ordinary.set.length,2000);assert.equal(ordinary.match('x/5'),true);assert.equal(ordinary.match('y/999'),true);assert.equal(ordinary.match('.y/5'),false);
+  assert.equal(ordinary.match('x/0'),true);assert.equal(ordinary.match('y/999'),true);
+  assert.equal(ordinary.match('y/1000'),false);assert.equal(ordinary.match('y/other'),false);assert.equal(ordinary.match('.y/5'),false);
  }
  console.log('three installed callers completed bounded preprocessing');`;
  const result=await promisify(execFile)(process.execPath,['--max-old-space-size=128','-e',script],{cwd:path.resolve(import.meta.dirname,'..'),windowsHide:true,shell:false,timeout:6000,killSignal:'SIGKILL',maxBuffer:65536});
@@ -24,7 +24,9 @@ test('Installed pattern callers bound the recognized upstream amplification bran
 
 test('Installed ESLint and TypeScript pattern callers preserve file and partial-directory selection',()=>{
  for(const parent of parents){
-  const {Minimatch,minimatch}=createRequire(require.resolve(parent))('minimatch');
+  const {Minimatch,minimatch,escape}=createRequire(require.resolve(parent))('minimatch');
+  assert.equal(minimatch('report[1].txt', escape('report[1].txt')), true);
+  assert.equal(minimatch('report1.txt', escape('report[1].txt')), false);
   const files=new Minimatch('apps/{gallery,site}/**/*.{ts,tsx}',{dot:true});
   assert.equal(files.match('apps/gallery/src/app/gallery.tsx'),true);assert.equal(files.match('apps/site/src/app/page.tsx'),true);assert.equal(files.match('docs/overview.md'),false);
   assert.equal(new Minimatch('apps/gallery/**').match('apps',true),true);

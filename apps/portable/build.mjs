@@ -60,7 +60,7 @@ async function moduleNotices(staging, env) {
     const [name, moduleDir] = line.split("|");
     if (moduleDir) await save(moduleDir, name);
   }
-  for (const name of ["next", "react", "react-dom", "scheduler", "radix-ui", "lucide-react"]) {
+  for (const name of ["next", "react", "react-dom", "scheduler", "radix-ui", "lucide-react", "prismjs"]) {
     let directory = path.dirname(resolveWeb.resolve(name));
     while (directory !== path.dirname(directory)) {
       const manifest = await readFile(path.join(directory, "package.json"), "utf8").catch(() => null);
