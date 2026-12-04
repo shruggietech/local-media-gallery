@@ -19,6 +19,7 @@ import (
 )
 
 const maxSidecarBytes = 16 * 1024 * 1024
+const makeIndexSchemaID = "meta"
 
 //go:embed sidecar-schemas/*.schema.json
 var bundledSidecarFiles embed.FS
@@ -148,9 +149,12 @@ func parseSidecarPatterns(naming any) ([]sidecarPattern, error) {
 		pattern, _ := value.(string)
 		suffix, baseName := strings.CutPrefix(pattern, "<BaseName>")
 		if !baseName {
-			suffix, ok = strings.CutPrefix(pattern, "<Name>")
+			suffix, ok = strings.CutPrefix(pattern, "<FullName>")
 			if !ok {
-				return nil, fmt.Errorf("x-sidecar.patterns[%d] must start with <Name> or <BaseName>", index)
+				suffix, ok = strings.CutPrefix(pattern, "<Name>")
+			}
+			if !ok {
+				return nil, fmt.Errorf("x-sidecar.patterns[%d] must start with <FullName>, <Name>, or <BaseName>", index)
 			}
 		}
 		if !strings.HasSuffix(strings.ToLower(suffix), ".json") ||
@@ -169,14 +173,18 @@ func parseSidecarJSON(data []byte) (any, error) {
 	return jsonschema.UnmarshalJSON(bytes.NewReader(data))
 }
 
+type openSidecarCandidate struct {
+	file            *os.File
+	legacyMakeIndex bool
+}
+
 type openSchemaSidecar struct {
-	files  []*os.File
+	files  []openSidecarCandidate
 	schema sidecarSchema
 }
 
 type openSidecars struct {
-	makeIndex *os.File
-	schemas   []openSchemaSidecar
+	schemas []openSchemaSidecar
 }
 
 func (g *gallery) openSidecars(id, version string, schemas []sidecarSchema) (openSidecars, error) {
@@ -188,7 +196,7 @@ func (g *gallery) openSidecars(id, version string, schemas []sidecarSchema) (ope
 
 	path := filepath.FromSlash(item.Path)
 	baseName := strings.TrimSuffix(path, filepath.Ext(path))
-	opened := openSidecars{makeIndex: g.openAdjacentSidecar(path + "_meta.json")}
+	var opened openSidecars
 	for _, schema := range schemas {
 		match := openSchemaSidecar{schema: schema}
 		for _, pattern := range schema.patterns {
@@ -197,7 +205,10 @@ func (g *gallery) openSidecars(id, version string, schemas []sidecarSchema) (ope
 				prefix = baseName
 			}
 			if file := g.openAdjacentSidecar(prefix + pattern.suffix); file != nil {
-				match.files = append(match.files, file)
+				match.files = append(match.files, openSidecarCandidate{
+					file:            file,
+					legacyMakeIndex: schema.id == makeIndexSchemaID && !pattern.baseName && pattern.suffix == "_meta.json",
+				})
 			}
 		}
 		if len(match.files) != 0 {
@@ -230,11 +241,12 @@ func readSidecar(file *os.File) []byte {
 
 func (opened openSidecars) details() sidecarDetails {
 	var details sidecarDetails
-	if opened.makeIndex != nil {
-		details.makeIndexDetails = parseMakeIndexDetails(readSidecar(opened.makeIndex))
-	}
 	for _, match := range opened.schemas {
-		if raw := match.firstValidJSON(); raw != "" {
+		raw, fields := match.selectDetails()
+		if fields != nil {
+			details.makeIndexDetails = fields
+		}
+		if raw != "" {
 			details.Sidecars = append(details.Sidecars, sidecarSection{
 				ID: match.schema.id, Title: match.schema.title, JSON: raw,
 			})
@@ -243,17 +255,31 @@ func (opened openSidecars) details() sidecarDetails {
 	return details
 }
 
-func (match openSchemaSidecar) firstValidJSON() string {
-	for index, file := range match.files {
-		data := bytes.TrimPrefix(readSidecar(file), []byte("\xef\xbb\xbf"))
+func (match openSchemaSidecar) selectDetails() (string, *makeIndexDetails) {
+	var legacy []byte
+	for index, candidate := range match.files {
+		data := bytes.TrimPrefix(readSidecar(candidate.file), []byte("\xef\xbb\xbf"))
+		if candidate.legacyMakeIndex {
+			legacy = data
+		}
 		document, err := parseSidecarJSON(data)
 		if err != nil || match.schema.schema.Validate(document) != nil {
 			continue
 		}
-		for _, unused := range match.files[index+1:] {
-			unused.Close()
+		var fields *makeIndexDetails
+		if match.schema.id == makeIndexSchemaID {
+			fields = parseValidatedMakeIndexDetails(data)
+			if fields == nil {
+				continue
+			}
 		}
-		return string(data)
+		for _, unused := range match.files[index+1:] {
+			unused.file.Close()
+		}
+		return string(data), fields
 	}
-	return ""
+	if legacy != nil {
+		return "", parseMakeIndexDetails(legacy)
+	}
+	return "", nil
 }

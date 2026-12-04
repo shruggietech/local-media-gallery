@@ -1,0 +1,1038 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Schema for file identity, filesystem attributes, content hashes, and associated metadata records.",
+    "x-sidecar": {
+        "patterns": [
+            "<FullName>_meta.json",
+            "<BaseName>.meta.json",
+            "<FullName>.meta.json",
+            "<BaseName>_meta.json"
+        ]
+    },
+    "type": "object",
+    "$defs": {
+        "MD5": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-fA-F]{32}$"
+        },
+        "SHA256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-fA-F]{64}$"
+        },
+        "HashCollection": {
+            "type": "object",
+            "properties": {
+                "MD5": {
+                    "$ref": "#/$defs/MD5"
+                },
+                "SHA256": {
+                    "$ref": "#/$defs/SHA256"
+                }
+            },
+            "required": [
+                "MD5",
+                "SHA256"
+            ],
+            "additionalProperties": false
+        },
+        "NullableHashCollection": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/HashCollection"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "AssetMD5": {
+            "type": "string",
+            "minLength": 33,
+            "maxLength": 33,
+            "pattern": "^y[0-9a-fA-F]{32}$"
+        },
+        "AssetSHA256": {
+            "type": "string",
+            "minLength": 65,
+            "maxLength": 65,
+            "pattern": "^y[0-9a-fA-F]{64}$"
+        },
+        "AssetIdentifier": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/AssetMD5"
+                },
+                {
+                    "$ref": "#/$defs/AssetSHA256"
+                }
+            ]
+        },
+        "AssetIds": {
+            "type": "object",
+            "properties": {
+                "MD5": {
+                    "$ref": "#/$defs/AssetMD5"
+                },
+                "SHA256": {
+                    "$ref": "#/$defs/AssetSHA256"
+                }
+            },
+            "required": [
+                "MD5",
+                "SHA256"
+            ],
+            "additionalProperties": false
+        },
+        "DirectoryMD5": {
+            "type": "string",
+            "minLength": 33,
+            "maxLength": 33,
+            "pattern": "^x[0-9a-fA-F]{32}$"
+        },
+        "DirectorySHA256": {
+            "type": "string",
+            "minLength": 65,
+            "maxLength": 65,
+            "pattern": "^x[0-9a-fA-F]{64}$"
+        },
+        "DirectoryIdentifier": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/DirectoryMD5"
+                },
+                {
+                    "$ref": "#/$defs/DirectorySHA256"
+                }
+            ]
+        },
+        "DirectoryIds": {
+            "type": "object",
+            "properties": {
+                "MD5": {
+                    "$ref": "#/$defs/DirectoryMD5"
+                },
+                "SHA256": {
+                    "$ref": "#/$defs/DirectorySHA256"
+                }
+            },
+            "required": [
+                "MD5",
+                "SHA256"
+            ],
+            "additionalProperties": false
+        },
+        "DateTime": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "UnixMilliseconds": {
+            "type": "integer",
+            "description": "Unix timestamp in milliseconds."
+        },
+        "UnixSeconds": {
+            "type": "integer",
+            "description": "Unix timestamp in seconds."
+        },
+        "NonNegativeInteger": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "CRC32": {
+            "type": "string",
+            "pattern": "^(?:0[xX])?[0-9a-fA-F]{8}$",
+            "description": "Hexadecimal CRC-32, with an optional hexadecimal prefix."
+        },
+        "EncodingFallback": {
+            "type": "object",
+            "properties": {
+                "DefaultString": {
+                    "type": "string"
+                },
+                "MaxCharCount": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                }
+            },
+            "required": [
+                "DefaultString",
+                "MaxCharCount"
+            ],
+            "additionalProperties": false
+        },
+        "EncodingMetadata": {
+            "type": "object",
+            "properties": {
+                "IsMailNewsSave": {
+                    "type": "boolean"
+                },
+                "IsSingleByte": {
+                    "type": "boolean"
+                },
+                "IsBrowserSave": {
+                    "type": "boolean"
+                },
+                "IsMailNewsDisplay": {
+                    "type": "boolean"
+                },
+                "IsReadOnly": {
+                    "type": "boolean"
+                },
+                "BodyName": {
+                    "type": "string"
+                },
+                "Preamble": {
+                    "type": "null"
+                },
+                "EncoderFallback": {
+                    "$ref": "#/$defs/EncodingFallback"
+                },
+                "CodePage": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                },
+                "IsBrowserDisplay": {
+                    "type": "boolean"
+                },
+                "WindowsCodePage": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                },
+                "DecoderFallback": {
+                    "$ref": "#/$defs/EncodingFallback"
+                },
+                "HeaderName": {
+                    "type": "string"
+                },
+                "EncodingName": {
+                    "type": "string"
+                },
+                "WebName": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "IsMailNewsSave",
+                "IsSingleByte",
+                "IsBrowserSave",
+                "IsMailNewsDisplay",
+                "IsReadOnly",
+                "BodyName",
+                "Preamble",
+                "EncoderFallback",
+                "CodePage",
+                "IsBrowserDisplay",
+                "WindowsCodePage",
+                "DecoderFallback",
+                "HeaderName",
+                "EncodingName",
+                "WebName"
+            ],
+            "additionalProperties": false
+        },
+        "MetadataValue": {
+            "type": [
+                "null",
+                "boolean",
+                "number",
+                "string",
+                "array",
+                "object"
+            ],
+            "description": "An arbitrary JSON value. Objects and arrays may contain further JSON values."
+        },
+        "MainMetadata": {
+            "type": "object",
+            "properties": {
+                "FileName": {
+                    "type": "string"
+                },
+                "Directory": {
+                    "type": "string"
+                },
+                "FileSize": {
+                    "type": "string"
+                },
+                "FileType": {
+                    "type": "string"
+                },
+                "FileTypeExtension": {
+                    "type": "string"
+                },
+                "MIMEType": {
+                    "type": "string"
+                },
+                "FilePermissions": {
+                    "type": "string"
+                },
+                "FileCreateDate": {
+                    "type": "string"
+                },
+                "FileModifyDate": {
+                    "type": "string"
+                },
+                "FileAccessDate": {
+                    "type": "string"
+                },
+                "ExifToolVersion": {
+                    "type": "number"
+                },
+                "ImageWidth": {
+                    "type": "integer"
+                },
+                "ImageHeight": {
+                    "type": "integer"
+                },
+                "ImageSize": {
+                    "type": "string"
+                },
+                "Megapixels": {
+                    "type": "number"
+                },
+                "Duration": {
+                    "type": "string"
+                },
+                "VideoFrameRate": {
+                    "type": "number"
+                },
+                "AudioSampleRate": {
+                    "type": "integer"
+                },
+                "AudioChannels": {
+                    "type": "integer"
+                },
+                "AudioBitsPerSample": {
+                    "type": "integer"
+                },
+                "AudioFormat": {
+                    "type": "string"
+                },
+                "VideoCodecID": {
+                    "type": "string"
+                },
+                "AudioCodecID": {
+                    "type": "string"
+                },
+                "CompressorID": {
+                    "type": "string"
+                },
+                "CreateDate": {
+                    "type": "string"
+                },
+                "ModifyDate": {
+                    "type": "string"
+                },
+                "DateTimeOriginal": {
+                    "type": "string"
+                },
+                "Title": {
+                    "type": "string"
+                },
+                "Comment": {
+                    "type": "string"
+                },
+                "MajorBrand": {
+                    "type": "string"
+                },
+                "CompatibleBrands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "AverageBitrate": {
+                    "type": "integer"
+                },
+                "Rotation": {
+                    "type": "integer"
+                },
+                "BitDepth": {
+                    "type": "integer"
+                },
+                "XResolution": {
+                    "type": "integer"
+                },
+                "YResolution": {
+                    "type": "integer"
+                },
+                "ResolutionUnit": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/MetadataValue"
+            }
+        },
+        "MetadataObject": {
+            "type": "object",
+            "properties": {
+                "SourceFile": {
+                    "type": "string"
+                },
+                "File:FileType": {
+                    "type": "string"
+                },
+                "File:MIMEType": {
+                    "type": "string"
+                },
+                "File:FileTypeExtension": {
+                    "type": "string"
+                },
+                "File:ImageWidth": {
+                    "type": "integer"
+                },
+                "File:ImageHeight": {
+                    "type": "integer"
+                },
+                "System:FileSize": {
+                    "type": "string"
+                },
+                "System:FileModifyDate": {
+                    "type": "string"
+                },
+                "System:FileCreateDate": {
+                    "type": "string"
+                },
+                "System:FileAccessDate": {
+                    "type": "string"
+                },
+                "ExifTool:Warning": {
+                    "type": "string"
+                },
+                "ExifTool:Error": {
+                    "type": "string"
+                },
+                "Composite:ImageSize": {
+                    "type": "string"
+                },
+                "Composite:Megapixels": {
+                    "type": "number"
+                },
+                "Composite:Duration": {
+                    "type": "string"
+                },
+                "Composite:Rotation": {
+                    "type": "integer"
+                },
+                "Composite:AvgBitrate": {
+                    "type": "string"
+                },
+                "ExifIFD:ExifImageWidth": {
+                    "type": "integer"
+                },
+                "ExifIFD:ExifImageHeight": {
+                    "type": "integer"
+                },
+                "ExifIFD:DateTimeOriginal": {
+                    "type": "string"
+                },
+                "ExifIFD:CreateDate": {
+                    "type": "string"
+                },
+                "IFD0:Make": {
+                    "type": "string"
+                },
+                "IFD0:Model": {
+                    "type": [
+                        "integer",
+                        "string"
+                    ]
+                },
+                "IFD0:Orientation": {
+                    "type": "string"
+                },
+                "IFD0:ModifyDate": {
+                    "type": "string"
+                },
+                "IFD0:ImageDescription": {
+                    "type": "string"
+                },
+                "IFD0:Artist": {
+                    "type": "string"
+                },
+                "IFD0:Copyright": {
+                    "type": "string"
+                },
+                "GPS:GPSLatitude": {
+                    "type": "string"
+                },
+                "GPS:GPSLongitude": {
+                    "type": "string"
+                },
+                "Composite:GPSLatitude": {
+                    "type": "string"
+                },
+                "Composite:GPSLongitude": {
+                    "type": "string"
+                },
+                "QuickTime:Duration": {
+                    "type": "string"
+                },
+                "QuickTime:CreateDate": {
+                    "type": "string"
+                },
+                "QuickTime:ModifyDate": {
+                    "type": "string"
+                },
+                "QuickTime:MajorBrand": {
+                    "type": "string"
+                },
+                "QuickTime:CompatibleBrands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "Matroska:Duration": {
+                    "type": "string"
+                },
+                "Matroska:WritingApp": {
+                    "type": "string"
+                },
+                "Matroska:MuxingApp": {
+                    "type": "string"
+                },
+                "PNG:ImageWidth": {
+                    "type": "integer"
+                },
+                "PNG:ImageHeight": {
+                    "type": "integer"
+                },
+                "RIFF:ImageWidth": {
+                    "type": "integer"
+                },
+                "RIFF:ImageHeight": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": [
+                        "null",
+                        "string"
+                    ]
+                },
+                "url": {
+                    "type": "string"
+                },
+                "webpage_url": {
+                    "type": "string"
+                },
+                "original_url": {
+                    "type": "string"
+                },
+                "ext": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "format_id": {
+                    "type": "string"
+                },
+                "format_note": {
+                    "type": "string"
+                },
+                "width": {
+                    "type": [
+                        "null",
+                        "number"
+                    ]
+                },
+                "height": {
+                    "type": [
+                        "null",
+                        "integer"
+                    ]
+                },
+                "duration": {
+                    "type": [
+                        "null",
+                        "number"
+                    ]
+                },
+                "fps": {
+                    "type": [
+                        "null",
+                        "number"
+                    ]
+                },
+                "timestamp": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/UnixSeconds"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "upload_date": {
+                    "type": "string"
+                },
+                "filesize_approx": {
+                    "type": [
+                        "null",
+                        "integer"
+                    ]
+                },
+                "acodec": {
+                    "type": [
+                        "null",
+                        "string"
+                    ]
+                },
+                "vcodec": {
+                    "type": [
+                        "null",
+                        "string"
+                    ]
+                },
+                "tbr": {
+                    "type": [
+                        "null",
+                        "number"
+                    ]
+                },
+                "abr": {
+                    "type": [
+                        "null",
+                        "integer"
+                    ]
+                },
+                "vbr": {
+                    "type": [
+                        "null",
+                        "number"
+                    ]
+                },
+                "asr": {
+                    "type": "null"
+                },
+                "audio_channels": {
+                    "type": "null"
+                },
+                "resolution": {
+                    "type": [
+                        "null",
+                        "string"
+                    ]
+                },
+                "dynamic_range": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "view_count": {
+                    "type": "integer"
+                },
+                "like_count": {
+                    "type": "integer"
+                },
+                "comment_count": {
+                    "type": "integer"
+                },
+                "age_limit": {
+                    "type": [
+                        "null",
+                        "integer"
+                    ]
+                },
+                "uploader": {
+                    "type": "string"
+                },
+                "uploader_id": {
+                    "type": "string"
+                },
+                "channel_id": {
+                    "type": "string"
+                },
+                "extractor": {
+                    "type": "string"
+                },
+                "extractor_key": {
+                    "type": "string"
+                },
+                "thumbnail": {
+                    "type": "string"
+                },
+                "thumbnails": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": [
+                            "string",
+                            "object"
+                        ]
+                    }
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "formats": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "requested_formats": {
+                    "type": "array"
+                },
+                "entries": {
+                    "type": "array"
+                },
+                "subtitles": {
+                    "type": "object"
+                },
+                "Main": {
+                    "$ref": "#/$defs/MainMetadata"
+                }
+            },
+            "patternProperties": {
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipCompressedSize$": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipUncompressedSize$": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipCRC$": {
+                    "$ref": "#/$defs/CRC32"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipFileName$": {
+                    "type": "string"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipRequiredVersion$": {
+                    "$ref": "#/$defs/NonNegativeInteger"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipCompression$": {
+                    "type": "string"
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipBitFlag$": {
+                    "type": [
+                        "integer",
+                        "string"
+                    ]
+                },
+                "^Doc[0-9]+(?:-[0-9]+)*:ZIP:ZipModifyDate$": {
+                    "type": "string"
+                },
+                "^[^:]+:[^:]+_0x[0-9a-fA-F]+$": {
+                    "type": [
+                        "number",
+                        "string"
+                    ]
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:TrackID$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:TrackNumber$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:TrackDuration$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:MediaDuration$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:VideoFrameRate$": {
+                    "type": "number"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:PlaybackFrameRate$": {
+                    "type": "number"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:ImageWidth$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:ImageHeight$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:AudioChannels$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:AudioSampleRate$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:AudioBitsPerSample$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:BitDepth$": {
+                    "type": "integer"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:HandlerType$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:HandlerDescription$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:CompressorID$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:CompressorName$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:TrackCreateDate$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:TrackModifyDate$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:MediaCreateDate$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:MediaModifyDate$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:Text$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:SampleTime$": {
+                    "type": "string"
+                },
+                "^(?:Doc[0-9]+(?:-[0-9]+)*:)?Track[0-9]+:SampleDuration$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:ProfileDescription$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:ProfileCopyright$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:MediaWhitePoint$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:MediaBlackPoint$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:RedTRC$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:GreenTRC$": {
+                    "type": "string"
+                },
+                "^ICC_Profile[0-9]*:BlueTRC$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:ProfileVersion$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:ProfileClass$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:ColorSpaceData$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:ProfileConnectionSpace$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:DeviceManufacturer$": {
+                    "type": "string"
+                },
+                "^ICC-header[0-9]*:DeviceModel$": {
+                    "type": [
+                        "integer",
+                        "string"
+                    ]
+                },
+                "^ICC-header[0-9]*:DeviceAttributes$": {
+                    "type": "string"
+                },
+                "^ICC-view[0-9]*:ViewingCondIlluminantType$": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/MetadataValue"
+            }
+        },
+        "TimedTextSegment": {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string"
+                },
+                "end": {
+                    "type": "number"
+                },
+                "start": {
+                    "type": "number"
+                }
+            },
+            "required": [
+                "start",
+                "end",
+                "text"
+            ],
+            "additionalProperties": false
+        },
+        "MetadataPayload": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/MetadataObject"
+                },
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/TimedTextSegment"
+                            },
+                            {
+                                "type": "string"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "MetadataRecord": {
+            "type": "object",
+            "properties": {
+                "Name": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "Source": {
+                    "type": "string"
+                },
+                "NameHashes": {
+                    "$ref": "#/$defs/NullableHashCollection"
+                },
+                "Data": {
+                    "$ref": "#/$defs/MetadataPayload"
+                },
+                "Type": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "Name",
+                "Source",
+                "NameHashes",
+                "Data",
+                "Type"
+            ],
+            "additionalProperties": false
+        }
+    },
+    "properties": {
+        "Metadata": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/MetadataRecord"
+            }
+        },
+        "ContentHashes": {
+            "$ref": "#/$defs/HashCollection"
+        },
+        "Size": {
+            "$ref": "#/$defs/NonNegativeInteger"
+        },
+        "Encoding": {
+            "$ref": "#/$defs/EncodingMetadata"
+        },
+        "UnixTimeCreated": {
+            "$ref": "#/$defs/UnixMilliseconds"
+        },
+        "ParentIds": {
+            "$ref": "#/$defs/DirectoryIds"
+        },
+        "ParentId": {
+            "$ref": "#/$defs/DirectoryIdentifier"
+        },
+        "ParentNameHashes": {
+            "$ref": "#/$defs/HashCollection"
+        },
+        "TimeAccessed": {
+            "$ref": "#/$defs/DateTime"
+        },
+        "Ids": {
+            "$ref": "#/$defs/AssetIds"
+        },
+        "IsDirectory": {
+            "type": "boolean"
+        },
+        "IsLink": {
+            "type": "boolean"
+        },
+        "TimeCreated": {
+            "$ref": "#/$defs/DateTime"
+        },
+        "NameHashes": {
+            "$ref": "#/$defs/HashCollection"
+        },
+        "UnixTimeAccessed": {
+            "$ref": "#/$defs/UnixMilliseconds"
+        },
+        "UnixTimeModified": {
+            "$ref": "#/$defs/UnixMilliseconds"
+        },
+        "Name": {
+            "type": "string"
+        },
+        "TimeModified": {
+            "$ref": "#/$defs/DateTime"
+        },
+        "BaseName": {
+            "type": "string"
+        },
+        "_id": {
+            "$ref": "#/$defs/AssetMD5"
+        },
+        "ParentName": {
+            "type": "string"
+        },
+        "StorageName": {
+            "type": "string"
+        },
+        "Extension": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "Metadata",
+        "ContentHashes",
+        "Size",
+        "Encoding",
+        "UnixTimeCreated",
+        "ParentIds",
+        "ParentId",
+        "ParentNameHashes",
+        "TimeAccessed",
+        "Ids",
+        "IsDirectory",
+        "IsLink",
+        "TimeCreated",
+        "NameHashes",
+        "UnixTimeAccessed",
+        "UnixTimeModified",
+        "Name",
+        "TimeModified",
+        "BaseName",
+        "_id",
+        "ParentName",
+        "StorageName",
+        "Extension"
+    ],
+    "additionalProperties": false
+}

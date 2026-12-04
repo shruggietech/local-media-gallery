@@ -41,6 +41,56 @@ const aiFixture = `{
 }
 `
 
+const (
+	fixtureMD5    = "0123456789abcdef0123456789abcdef"
+	fixtureSHA256 = fixtureMD5 + fixtureMD5
+)
+
+const formalExifToolEntry = `{
+      "Name": null,
+      "Source": "ExifTool",
+      "NameHashes": null,
+      "Data": {"File:MIMEType": "image/png", "Serial": 9007199254740993, "Comment": "<b>formal text</b>"},
+      "Type": "JsonMetadata"
+    }`
+
+const formalMakeIndexFixture = `{
+  "Metadata": [
+    ` + formalExifToolEntry + `,
+    {"Name": null, "Source": "MetaFile", "NameHashes": null, "Data": "Other source", "Type": "TextMetadata"}
+  ],
+  "ContentHashes": {"MD5": "` + fixtureMD5 + `", "SHA256": "` + fixtureSHA256 + `"},
+  "Size": 5,
+  "Encoding": {
+    "IsMailNewsSave": true, "IsSingleByte": false, "IsBrowserSave": true,
+    "IsMailNewsDisplay": true, "IsReadOnly": true, "BodyName": "utf-8",
+    "Preamble": null, "EncoderFallback": {"DefaultString": "?", "MaxCharCount": 1},
+    "CodePage": 65001, "IsBrowserDisplay": true, "WindowsCodePage": 1200,
+    "DecoderFallback": {"DefaultString": "?", "MaxCharCount": 1},
+    "HeaderName": "utf-8", "EncodingName": "Unicode (UTF-8)", "WebName": "utf-8"
+  },
+  "UnixTimeCreated": 1600000001000,
+  "ParentIds": {"MD5": "x` + fixtureMD5 + `", "SHA256": "x` + fixtureSHA256 + `"},
+  "ParentId": "x` + fixtureMD5 + `",
+  "ParentNameHashes": {"MD5": "` + fixtureMD5 + `", "SHA256": "` + fixtureSHA256 + `"},
+  "TimeAccessed": "2020-09-13T12:26:41Z",
+  "Ids": {"MD5": "y` + fixtureMD5 + `", "SHA256": "y` + fixtureSHA256 + `"},
+  "IsDirectory": false,
+  "IsLink": false,
+  "TimeCreated": "2020-09-13T12:26:41Z",
+  "NameHashes": {"MD5": "` + fixtureMD5 + `", "SHA256": "` + fixtureSHA256 + `"},
+  "UnixTimeAccessed": 1600000001000,
+  "UnixTimeModified": 1600000001000,
+  "Name": "Formal original.png",
+  "TimeModified": "2020-09-13T12:26:41Z",
+  "BaseName": "Formal original",
+  "_id": "y` + fixtureMD5 + `",
+  "ParentName": "Gallery",
+  "StorageName": "y` + fixtureMD5 + `.png",
+  "Extension": "png"
+}
+`
+
 func testSchemaSidecarRequest(g *gallery, item asset) *httptest.ResponseRecorder {
 	const address = "127.0.0.1:8000"
 	s := &server{address: address, token: "test-launch-token", active: g}
@@ -123,6 +173,10 @@ func TestSchemaSidecarsAcceptEveryDeclaredFilename(t *testing.T) {
 			want:  sidecarSection{ID: "nastia", Title: "Nastia", JSON: nastiaFixture},
 			names: []string{"sample.png_Nastia.json", "sample.Nastia.json", "sample.png.Nastia.json", "sample_Nastia.json"},
 		},
+		{
+			want:  sidecarSection{ID: "meta", Title: "Meta", JSON: formalMakeIndexFixture},
+			names: []string{"sample.png_meta.json", "sample.meta.json", "sample.png.meta.json", "sample_meta.json"},
+		},
 	}
 	for _, tt := range cases {
 		for _, name := range tt.names {
@@ -190,6 +244,60 @@ func TestSchemaSidecarsUseFirstValidDeclaredFilename(t *testing.T) {
 	}
 }
 
+func TestFormalMakeIndexProjectsTheSelectedSidecar(t *testing.T) {
+	const alternateName = "Alternate original.png"
+	alternate := strings.Replace(formalMakeIndexFixture, "Formal original.png", alternateName, 1)
+	alternateExif := strings.Replace(formalExifToolEntry, "formal text", "alternate text", 1)
+	alternate = strings.Replace(alternate, formalExifToolEntry, alternateExif, 1)
+	directory := strings.Replace(formalMakeIndexFixture, `"IsDirectory": false`, `"IsDirectory": true`, 1)
+	invalid := strings.Replace(formalMakeIndexFixture, `"Size": 5`, `"Size": -1`, 1)
+	legacy := makeIndexWithMetadata(exifToolEntry)
+	withoutExifTool := strings.Replace(formalMakeIndexFixture, formalExifToolEntry+",", "", 1)
+	cases := []struct {
+		name, preferred, next, wantDocument, wantName, wantExif string
+	}{
+		{"both valid use schema order", formalMakeIndexFixture, alternate, formalMakeIndexFixture, "Formal original.png", formalExifToolEntry},
+		{"schema rejection uses later file", invalid, alternate, alternate, alternateName, alternateExif},
+		{"directory uses later file", directory, alternate, alternate, alternateName, alternateExif},
+		{"formal takes precedence over legacy", legacy, alternate, alternate, alternateName, alternateExif},
+		{"valid document without ExifTool", withoutExifTool, alternate, withoutExifTool, "Formal original.png", ""},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			g, item := stocked(t)
+			for name, document := range map[string]string{
+				"sample.png_meta.json": tt.preferred,
+				"sample.meta.json":     tt.next,
+			} {
+				if err := os.WriteFile(filepath.Join(g.path, name), []byte(document), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			response := testSchemaSidecarRequest(g, item)
+			if response.Code != http.StatusOK {
+				t.Fatalf("metadata status = %d, want %d", response.Code, http.StatusOK)
+			}
+			var details struct {
+				OriginalFilename string
+				ExifTool         string
+				Sidecars         []sidecarSection
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
+				t.Fatal(err)
+			}
+			want := sidecarSection{ID: "meta", Title: "Meta", JSON: tt.wantDocument}
+			wantExif := tt.wantExif
+			if wantExif != "" {
+				wantExif = "[\n" + wantExif + "\n]"
+			}
+			if len(details.Sidecars) != 1 || details.Sidecars[0] != want ||
+				details.OriginalFilename != tt.wantName || details.ExifTool != wantExif {
+				t.Fatalf("raw data and projections must come from the selected document: %+v", details)
+			}
+		})
+	}
+}
+
 func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -205,6 +313,9 @@ func TestSchemaSidecarsSkipInvalidUnassociatedOrOversizedFiles(t *testing.T) {
 		{"different media", "other.png_AI.json", aiFixture},
 		{"unknown suffix", "sample.png_unknown.json", aiFixture},
 		{"oversized", "sample.png_AI.json", aiFixture + strings.Repeat(" ", maxSidecarBytes)},
+		{"schema-valid directory is not a media sidecar", "sample.png_meta.json", strings.Replace(formalMakeIndexFixture, `"IsDirectory": false`, `"IsDirectory": true`, 1)},
+		{"legacy sidecar only works at the historical name", "sample.meta.json", makeIndexWithMetadata(exifToolEntry)},
+		{"formal sidecar enforces date-time format", "sample.meta.json", strings.Replace(formalMakeIndexFixture, "2020-09-13T12:26:41Z", "yesterday", 1)},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -271,6 +382,7 @@ func TestSchemaRegistryRejectsInvalidFilenamePatterns(t *testing.T) {
 		`{"type":"string","x-sidecar":{"patterns":"<Name>_Demo.json"}}`,
 		`{"type":"string","x-sidecar":{"patterns":["<Unknown>_Demo.json"]}}`,
 		`{"type":"string","x-sidecar":{"patterns":["<Name>/../outside.json"]}}`,
+		`{"type":"string","x-sidecar":{"patterns":["<FullName>/../outside.json"]}}`,
 		`{"type":"string","x-sidecar":{"patterns":["<BaseName>\\..\\outside.json"]}}`,
 	}
 	for _, document := range cases {
