@@ -197,7 +197,11 @@ export function ReadingShell({
           tabs={false}
           searchToggle={{ enabled: false }}
           themeSwitch={{ enabled: false }}
-          nav={{ title: 'Documentation', url: indexHref, transparentMode: 'none' }}
+          nav={{
+            title: (props) => <a {...props}>Documentation</a>,
+            url: indexHref,
+            transparentMode: 'none',
+          }}
           sidebar={{ collapsible: false, prefetch: false, banner: controls, components: { Item: TopicLink } }}
           containerProps={{
             className: 'documentation-shell',
