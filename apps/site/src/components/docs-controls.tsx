@@ -2,7 +2,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Field, TextInput, FormControls } from '@brand/web/react/server';
+import { Button, Field, TextInput, FormControls } from '@brand/web/react/server';
 import { switchTopic, searchEntries } from '../lib/navigation.mjs';
 
 type Snapshot = { version: string; topics: string[]; status: string };
@@ -16,6 +16,7 @@ export function DocsControls({
   topic: string;
   snapshots: Snapshot[];
 }) {
+  const [selectedVersion, setSelectedVersion] = useState(version);
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState('');
@@ -41,11 +42,16 @@ export function DocsControls({
           <a href={'/docs/' + version + '/'}>Browse the chapter index</a>.
         </p>
         <ul>
-          {snapshots.map((snapshot) => (
-            <li key={snapshot.version}>
-              <a href={'/docs/' + snapshot.version + '/'}>{snapshot.version}</a>
-            </li>
-          ))}
+          {snapshots.map((snapshot) => {
+            const target = switchTopic(snapshots, snapshot.version, topic);
+            return (
+              <li key={snapshot.version}>
+                <a href={target.href}>
+                  {snapshot.version}{target.missing ? ' (index, topic unavailable)' : ''}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       </noscript>
       <Field
@@ -53,10 +59,8 @@ export function DocsControls({
         label="Documentation version"
         control={
           <FormControls.Select
-            value={version}
-            onChange={(event) => {
-              window.location.assign(switchTopic(snapshots, event.target.value, topic).href);
-            }}
+            value={selectedVersion}
+            onChange={(event) => setSelectedVersion(event.target.value)}
           >
             {snapshots.map((snapshot) => (
               <option key={snapshot.version} value={snapshot.version}>
@@ -66,6 +70,13 @@ export function DocsControls({
           </FormControls.Select>
         }
       />
+      <Button
+        variant="secondary"
+        disabled={selectedVersion === version}
+        onClick={() => window.location.assign(switchTopic(snapshots, selectedVersion, topic).href)}
+      >
+        Open version
+      </Button>
       <Field
         id="docs-search"
         label={`Search ${version}`}

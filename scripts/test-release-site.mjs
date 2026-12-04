@@ -5,12 +5,31 @@ import {fileURLToPath} from 'node:url';
 import {serve} from './static-server.mjs';
 import {snapshotTopics,topicRoute} from '../apps/site/src/lib/navigation.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
-export async function selectDocumentationVersion(page,version,expectedPath){
- // History API updates can report framenavigated without replacing the document.
- // Observe the new document itself, including same-URL reloads, before continuing.
- const previousTimeOrigin=await page.evaluate(()=>performance.timeOrigin);
- await page.getByLabel('Documentation version',{exact:true}).first().selectOption(version);
- await page.waitForFunction(({previousTimeOrigin,expectedPath})=>performance.timeOrigin!==previousTimeOrigin&&window.location.pathname===expectedPath&&document.readyState==='complete',{previousTimeOrigin,expectedPath});
+function versionControls(scope) {
+  return {
+    picker: scope.getByRole('combobox', { name: 'Documentation version', exact: true }),
+    open: scope.getByRole('button', { name: 'Open version', exact: true }),
+  };
+}
+
+async function waitForVersionDocument(page, previousTimeOrigin, expectedPath) {
+  // A History API event can arrive before the full replacement document loads.
+  await page.waitForFunction(({ previousTimeOrigin, expectedPath }) =>
+    performance.timeOrigin !== previousTimeOrigin && location.pathname === expectedPath &&
+    document.readyState === 'complete', { previousTimeOrigin, expectedPath });
+}
+
+export async function selectDocumentationVersion(page, version, expectedPath) {
+  const { picker, open } = versionControls(page);
+  if (await picker.inputValue() === version) {
+    assert.ok(await open.isDisabled(), 'The current version cannot be opened again');
+    assert.equal(new URL(page.url()).pathname, expectedPath);
+    return;
+  }
+  const previousTimeOrigin = await page.evaluate(() => performance.timeOrigin);
+  await picker.selectOption(version);
+  await open.click();
+  await waitForVersionDocument(page, previousTimeOrigin, expectedPath);
 }
 async function assertFirstScreen(locator, page, label) {
   const box = await locator.boundingBox();
@@ -142,6 +161,136 @@ async function verifyCompactNavigation(page, origin, manifest, record) {
   }
 }
 
+async function openVersionWithKeyboard(page, scope, key, version, destination) {
+  const { picker, open } = versionControls(scope);
+  const current = await picker.inputValue();
+  const search = scope.getByRole('searchbox', { name: 'Search ' + current, exact: true });
+  const glossary = scope.getByRole('link', { name: 'Glossary (' + current + ')', exact: true });
+  await search.fill('glossary');
+  await glossary.waitFor();
+  const before = await page.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }));
+  assert.ok(await open.isDisabled(), 'Open version is disabled before a version is selected');
+  await picker.focus();
+  await page.keyboard.press(key);
+  assert.equal(await picker.inputValue(), version);
+  assert.ok(await open.isEnabled(), 'A pending version can be opened');
+  await page.keyboard.press('Tab');
+  assert.ok(await open.evaluate(element => element === document.activeElement),
+    'Tab moves from the picker to Open version');
+  assert.deepEqual(await page.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin })), before,
+    'Changing the version leaves the current document and URL in place');
+  assert.equal(await search.inputValue(), 'glossary', 'The current version search keeps its query');
+  assert.ok(await glossary.isVisible(), 'Search results stay scoped to the displayed version');
+  await page.keyboard.press('Enter');
+  await waitForVersionDocument(page, before.timeOrigin, destination);
+}
+
+async function verifyDeliberateVersionNavigation(page, origin, manifest) {
+  const topic = 'installation-and-distribution';
+  const latestIndex = manifest.snapshots.findIndex(snapshot => snapshot.version === manifest.latest);
+  const historical = manifest.snapshots[latestIndex > 1 ? latestIndex - 1 : latestIndex + 1];
+  const sameTopic = topicRoute(historical.version, topic);
+  const currentTopic = topicRoute(manifest.latest, topic);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + currentTopic);
+  await openVersionWithKeyboard(page, page, latestIndex > 1 ? 'ArrowUp' : 'ArrowDown', historical.version, sameTopic);
+  assert.equal(await versionControls(page).picker.inputValue(), historical.version);
+  const currentGuide = page.getByRole('link', { name: 'Read the current release guide', exact: true });
+  assert.equal(await currentGuide.getAttribute('href'), currentTopic, 'Archive return stays on the same topic');
+  await currentGuide.click();
+  await page.waitForURL(origin + currentTopic);
+
+  const source = manifest.snapshots[0];
+  const target = manifest.snapshots.at(-1);
+  const missingTopic = snapshotTopics(source).find(slug => !snapshotTopics(target).includes(slug));
+  assert.ok(missingTopic, 'The retained versions provide a missing topic case');
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto(origin + topicRoute(source.version, missingTopic));
+  await page.getByRole('button', { name: 'Open Sidebar', exact: true }).press('Enter');
+  const drawer = page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
+  await drawer.waitFor();
+  await openVersionWithKeyboard(page, drawer, 'End', target.version, topicRoute(target.version, 'index'));
+  assert.equal(new URL(page.url()).searchParams.get('missing'), missingTopic);
+  const notice = page.getByRole('status').filter({ hasText: missingTopic });
+  await notice.waitFor();
+  assert.ok((await notice.innerText()).includes(target.version), 'The fallback identifies the selected version');
+}
+
+async function verifyFirstRunDocumentation(page, origin, manifest, record) {
+  const index = topicRoute(manifest.latest, 'index');
+  const installation = topicRoute(manifest.latest, 'installation-and-distribution');
+  const platforms = [
+    { slug: 'windows', heading: 'Windows', archive: 'Windows x64 ZIP' },
+    { slug: 'linux', heading: 'Linux', archive: 'Linux x64 tar.gz' },
+  ];
+  for (const [viewport, launch] of [
+    [{ width: 1440, height: 900 }, platforms[0]],
+    [{ width: 390, height: 844 }, platforms[1]],
+  ]) {
+    await page.setViewportSize(viewport);
+    if (launch.slug === 'windows') {
+      await page.goto(origin + '/');
+      await page.locator('.landing-actions').getByRole('link', { name: 'Read the documentation', exact: true }).click();
+      await page.waitForURL(origin + '/docs/');
+    } else {
+      await page.goto(origin + index);
+    }
+    const start = page.getByRole('region', { name: 'Start here', exact: true });
+    assert.ok(await start.isVisible(), 'First-run guidance is visible at the documentation entry');
+    for (const [name, topic] of [['Everyday use', 'gallery-lifecycle'], ['Technical reference', 'architecture']]) {
+      const region = page.getByRole('region', { name, exact: true });
+      assert.ok(await region.locator(`a[href="${topicRoute(manifest.latest, topic)}"]`).isVisible(),
+        'The documentation entry shows ' + name + ' links');
+    }
+    if (record) {
+      for (const { slug, heading, archive } of platforms) {
+        const asset = record.artifacts.find(row => row.role === 'package' && row.platform === slug &&
+          row.architecture === 'x86_64');
+        assert.ok(asset, 'The canonical release has a package for ' + heading);
+        assert.equal(await start.getByRole('link', { name: archive, exact: true }).getAttribute('href'), asset.url);
+        assert.equal(await start.getByRole('link', { name: 'Extract and launch on ' + heading, exact: true })
+          .getAttribute('href'), installation + '#' + slug);
+      }
+      for (const text of ['LocalMediaGallery.exe', './LocalMediaGallery', 'Open folder']) {
+        assert.ok(await start.getByText(text, { exact: true }).isVisible(), 'First-run guidance includes ' + text);
+      }
+      await start.getByRole('link', { name: 'Extract and launch on ' + launch.heading, exact: true }).click();
+      await page.waitForURL(origin + installation + '#' + launch.slug);
+      assert.ok(await page.getByRole('heading', { name: launch.heading, exact: true }).isVisible());
+      const entry = await page.locator('.source-content').innerText();
+      if (manifest.latest === 'v0.4.6') assert.match(entry, /Find the archive for your system on the/);
+      assert.doesNotMatch(entry, /once this version is published/i);
+    } else {
+      assert.match(await start.innerText(), /no release archives are available for this build/i);
+      assert.equal(await start.locator('a[href*="/releases/download/"]').count(), 0);
+      const guide = start.locator(`a[href="${installation}"], a[href^="${installation}#"]`).first();
+      const destination = new URL(await guide.getAttribute('href'), origin);
+      await guide.click();
+      await page.waitForURL(destination.href);
+    }
+
+    const desktop = viewport.width === 1440;
+    const sidebar = desktop ? page.locator('#nd-sidebar') :
+      page.getByRole('dialog', { name: 'Documentation navigation', exact: true });
+    if (!desktop) await page.getByRole('button', { name: 'Open Sidebar', exact: true }).click();
+    await sidebar.waitFor();
+    for (const group of ['Start here', 'Everyday use', 'Technical reference']) {
+      await sidebar.getByText(group, { exact: true }).waitFor({ state: 'visible' });
+    }
+    const activeTopic = sidebar.locator('a.docs-topic-link[aria-current="page"]');
+    assert.equal(await activeTopic.getAttribute('href'), installation, 'The chapter link marks the displayed page');
+    if (!desktop) {
+      await page.keyboard.press('Escape');
+      await sidebar.waitFor({ state: 'hidden' });
+    }
+    const docsBar = desktop ? sidebar : page.locator('#nd-subnav');
+    const docsLink = docsBar.getByRole('link', { name: 'Documentation', exact: true });
+    assert.equal(await docsLink.getAttribute('href'), index, 'The inner documentation link targets the active index');
+    await docsLink.click();
+    await page.waitForURL(origin + index);
+  }
+}
+
 async function verifyLandingWithoutJavaScript(browser, origin, record) {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   try {
@@ -213,8 +362,12 @@ export async function testReleaseSite({
     if (includeSiteUX) {
       await verifyLanding(page, server.url, manifest, record);
       await verifyCompactNavigation(page, server.url, manifest, record);
+      await verifyDeliberateVersionNavigation(page, server.url, manifest);
+      await verifyFirstRunDocumentation(page, server.url, manifest, record);
       await verifyLandingWithoutJavaScript(browser, server.url, record);
       checks.push('responsive hero and task links in both themes', 'mobile reflow, skip link, tab order and drawer focus return',
+        'deliberate desktop and mobile version switching, same-topic return and explicit fallback',
+        'first-run documentation from the landing page and direct entry', 'grouped chapters, active topic and version index link',
         'package availability without JavaScript');
       if (record) checks.push('native table semantics and keyboard scrolling');
     }

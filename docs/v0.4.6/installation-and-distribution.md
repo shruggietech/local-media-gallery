@@ -1,6 +1,6 @@
 # Installation and distribution
 
-Find the archive for your system on the [GitHub release page for v0.4.6](https://github.com/shruggietech/local-media-gallery/releases/tag/v0.4.6) once this version is published. The release's `SHA256SUMS.txt` file lists the expected SHA-256 digest of each archive.
+Find the archive for your system on the [GitHub release page for v0.4.6](https://github.com/shruggietech/local-media-gallery/releases/tag/v0.4.6). The release's `SHA256SUMS.txt` file lists the expected SHA-256 digest of each archive.
 
 | Target | Archive | Browser prerequisite |
 | --- | --- | --- |
