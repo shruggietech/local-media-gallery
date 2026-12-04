@@ -4,6 +4,11 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Fixed
+
+- Include the PrismJS license in the portable viewer’s embedded notices.
+- Update vulnerable npm and retained Rust dependency resolutions.
+
 ## [0.4.6]
 
 ### Changed

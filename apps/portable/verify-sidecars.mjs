@@ -230,7 +230,9 @@ async function verifySettings(page, reducedMotion) {
   await expectCursor(save, ["pointer"], "Save notices");
   const noticeResponse = await page.request.get(new URL("/licenses.txt", page.url()).href);
   assert.ok(noticeResponse.ok(), "The packaged host serves notices");
-  assert.equal(await notice.textContent(), await noticeResponse.text(), "Compact notices retain all original text");
+  const noticeText = await noticeResponse.text();
+  assert.match(noticeText, /^prismjs-LICENSE(?:\.md|\.txt)?$/im, "Notices include the bundled PrismJS license");
+  assert.equal(await notice.textContent(), noticeText, "Compact notices retain all original text");
   const compact = await notice.evaluate(pre => {
     const style = getComputedStyle(pre);
     return { size: Number.parseFloat(style.fontSize), font: style.fontFamily, selectable: style.userSelect !== "none" };
