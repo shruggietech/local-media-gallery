@@ -88,13 +88,40 @@ export async function seek(locator) {
 async function fitsStage(viewer) {
   const loaded = viewer.locator(".viewer-media--sized");
   await loaded.waitFor();
-  const stage = await viewer.locator(".viewer-stage").boundingBox();
-  const media = await loaded.boundingBox();
-  assert.ok(stage && media, "The viewer has a visible stage and media");
+  const { stage, media, settled, viewport, name, details } = await loaded.evaluate(async element => {
+    const stageElement = element.closest(".viewer-stage");
+    const dialog = element.closest(".viewer");
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    // Viewport changes and metadata can reflow the media and Details together.
+    // Compare stage and media from the same frame after the geometry settles.
+    const measure = () => ({
+      stage: stageElement?.getBoundingClientRect().toJSON(),
+      media: element.getBoundingClientRect().toJSON(),
+    });
+    await document.fonts.ready;
+    let geometry = measure();
+    let settled = false;
+    for (let frame = 0; frame < 12; frame++) {
+      await nextFrame();
+      const next = measure();
+      settled = JSON.stringify(geometry) === JSON.stringify(next);
+      geometry = next;
+      if (settled) break;
+    }
+    return {
+      ...geometry, settled,
+      viewport: { width: innerWidth, height: innerHeight },
+      name: dialog?.querySelector("#viewer-title")?.textContent,
+      details: dialog?.querySelector(".viewer-info")?.hidden === false,
+    };
+  });
+  const layout = JSON.stringify({ name, viewport, details, stage, media });
+  assert.ok(settled && stage?.width > 0 && stage?.height > 0 && media.width > 0 && media.height > 0,
+    "The viewer has a settled visible stage and media. " + layout);
   assert.ok(media.x >= stage.x - 1 && media.x + media.width <= stage.x + stage.width + 1,
-    "Media fits the stage width");
+    "Media fits the stage width. " + layout);
   assert.ok(media.y >= stage.y - 1 && media.y + media.height <= stage.y + stage.height + 1,
-    "Media fits the stage height");
+    "Media fits the stage height. " + layout);
   return media;
 }
 
