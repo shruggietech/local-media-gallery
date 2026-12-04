@@ -71,7 +71,6 @@ export function DocsControls({
         }
       />
       <Button
-        type="button"
         variant="secondary"
         disabled={selectedVersion === version}
         onClick={() => window.location.assign(switchTopic(snapshots, selectedVersion, topic).href)}
