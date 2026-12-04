@@ -63,7 +63,7 @@ export function rewriteLink(href, source, inventory) {
   return inventory.get(resolved) + (match[2] ?? '');
 }
 
-export function renderMarkdown(source, resolveLink) {
+export function renderMarkdown(source, resolveLink, { currentIndex = false } = {}) {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false });
   const headings = [];
   const counts = new Map();
@@ -103,8 +103,21 @@ export function renderMarkdown(source, resolveLink) {
     });
   }
   visit(tokens);
+  // The current docs hub supplies its own heading and topic groups. Retain the
+  // remaining source prose, anchored sections, and technical tables.
+  let content = tokens;
+  if (currentIndex) {
+    assert.equal(tokens[0]?.tag, 'h1', 'Current documentation index starts with its title');
+    content = tokens.slice(3);
+    const tableStart = content.findIndex((token) => token.type === 'table_open');
+    const tableEnd = content.findIndex((token, index) => index > tableStart && token.type === 'table_close');
+    const firstCell = content.slice(tableStart, tableEnd).find((token) => token.type === 'inline');
+    if (tableStart >= 0 && tableEnd > tableStart && ['Topic', 'Chapter'].includes(firstCell?.content)) {
+      content.splice(tableStart, tableEnd - tableStart + 1);
+    }
+  }
   return {
-    html: md.renderer.render(tokens, md.options, {}),
+    html: md.renderer.render(content, md.options, {}),
     headings,
     text: text.join(' '),
     title: headings[0]?.title ?? 'Reference',
@@ -292,8 +305,10 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
     }
     for (const topic of snapshot.topics) {
       const filename = `${snapshot.source}/${topic}.md`;
-      const rendered = renderMarkdown(originals.get(`${snapshot.version}:${filename}`), (href) =>
-        rewriteLink(href, filename, links),
+      const rendered = renderMarkdown(
+        originals.get(`${snapshot.version}:${filename}`),
+        (href) => rewriteLink(href, filename, links),
+        { currentIndex: topic === 'index' && snapshot.version === manifest.latest },
       );
       pages.push({
         ...rendered,

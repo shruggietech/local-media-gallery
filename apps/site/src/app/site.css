@@ -487,6 +487,52 @@ svg {
   --fd-layout-width: 1440px;
   --fd-docs-row-1: 0px;
 }
+.docs-topic-link {
+  display: block;
+  padding: var(--lo-space-1) var(--lo-space-2);
+  border-inline-start: 2px solid transparent;
+  color: var(--muted-foreground);
+}
+.docs-topic-link:hover,
+.docs-topic-link[aria-current='page'] {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.docs-topic-link[aria-current='page'] {
+  border-inline-start-color: var(--primary);
+  font-weight: 600;
+}
+.docs-start-here {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: var(--bb-border-default) solid var(--border);
+  border-radius: var(--lo-radius-lg);
+  background: var(--card);
+}
+.prose .docs-start-here h2 {
+  margin-block-start: 0;
+}
+.prose .docs-start-here > :last-child {
+  margin-block-end: 0;
+}
+.prose .docs-first-run {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--lo-space-4);
+  padding: 0;
+  list-style: none;
+}
+.prose .docs-first-run li {
+  margin: 0;
+  padding: var(--lo-space-3);
+  border: var(--bb-border-default) solid var(--border);
+  border-radius: var(--lo-radius-md);
+}
+.prose .docs-first-run p {
+  margin-block: var(--lo-space-2);
+}
+.prose .docs-download {
+  font-weight: 600;
+}
 .docs-controls {
   display: grid;
   gap: var(--lo-space-3);
