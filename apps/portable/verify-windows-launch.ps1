@@ -426,7 +426,7 @@ function Switch-Folder($Window) {
 
 function Quit-Gallery($Window, $Process) {
     Click-Button $Window 'Settings'
-    Click-Button $Window 'Quit Local Media Gallery'
+    Click-Button $Window 'Quit'
     if (!$Process.WaitForExit(10000) -or $Process.ExitCode -ne 0) { throw 'The gallery process did not quit normally.' }
 }
 

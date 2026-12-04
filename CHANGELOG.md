@@ -4,6 +4,13 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Changed
+
+- Settings opens in a near-full-window modal from the right side of the
+  toolbar. The header has a close icon and the footer has a red Quit button.
+- License notices and viewer JSON use the same compact monospace text size.
+- Enabled click targets use a consistent hand cursor across the gallery.
+
 ## [0.4.5]
 
 ### Added

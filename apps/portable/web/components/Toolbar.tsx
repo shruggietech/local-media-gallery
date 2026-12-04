@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 "use client";
 
-import { Dialog } from "@brand/web/react/client";
 import { Button, FormControls, IconButton } from "@brand/web/react/server";
 import type { ReactNode, RefObject } from "react";
 import type { Config, KindFilter, SortKey, ViewMode } from "@/lib/types";
 import Icon from "./Icon";
+import SettingsDialog from "./SettingsDialog";
 
 interface Props {
   cfg: Config;
@@ -21,6 +21,7 @@ interface Props {
   root: string;
   onOpenFolder: () => void;
   onRefresh: () => void;
+  onQuit: () => void;
   settings: ReactNode;
   status: string;
   problem?: string;
@@ -60,7 +61,7 @@ export default function Toolbar(p: Props) {
   return (
     <header className="toolbar">
       <div className="toolbar-row toolbar-primary">
-        <div className="toolbar-command">
+        <div className="toolbar-primary-controls">
           <div className="toolbar-group" role="group" aria-label="Folder actions">
             <Button id="gallery-open-folder" variant="secondary" onClick={p.onOpenFolder}>Open folder</Button>
             <IconButton id="gallery-folders-toggle" label="Toggle folders" title="Folders"
@@ -69,36 +70,33 @@ export default function Toolbar(p: Props) {
             <IconButton label="Refresh" title="Refresh" icon={<Icon name="refresh" />}
               disabled={!p.root || p.scanning} onClick={p.onRefresh} />
           </div>
-          <Dialog triggerLabel="Settings" title="Settings" description="Preferences for this gallery.">
-            <div className="settings-body">{p.settings}</div>
-          </Dialog>
+          <div className="toolbar-group toolbar-query" role="group" aria-label="Search and filter">
+            <label className="search">
+              <Icon name="search" size={16} />
+              <input
+                ref={p.searchRef}
+                type="search"
+                placeholder="Search media"
+                title="Search files and folders (Ctrl+/)"
+                value={p.query}
+                onChange={e => p.setQuery(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === "Escape" && p.query) {
+                    e.preventDefault();
+                    p.setQuery("");
+                  }
+                }}
+                aria-label="Search"
+                aria-keyshortcuts="Control+/ Meta+/"
+              />
+            </label>
+            <FormControls.Select disabled={!p.root} value={cfg.kind}
+              onChange={e => update({ kind: e.target.value as KindFilter })} aria-label="Media filter">
+              {kinds.map(kind => <option key={kind.id} value={kind.id}>{kind.label}</option>)}
+            </FormControls.Select>
+          </div>
         </div>
-
-        <div className="toolbar-group toolbar-query" role="group" aria-label="Search and filter">
-          <label className="search">
-            <Icon name="search" size={16} />
-            <input
-              ref={p.searchRef}
-              type="search"
-              placeholder="Search media"
-              title="Search files and folders (Ctrl+/)"
-              value={p.query}
-              onChange={e => p.setQuery(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === "Escape" && p.query) {
-                  e.preventDefault();
-                  p.setQuery("");
-                }
-              }}
-              aria-label="Search"
-              aria-keyshortcuts="Control+/ Meta+/"
-            />
-          </label>
-          <FormControls.Select disabled={!p.root} value={cfg.kind}
-            onChange={e => update({ kind: e.target.value as KindFilter })} aria-label="Media filter">
-            {kinds.map(kind => <option key={kind.id} value={kind.id}>{kind.label}</option>)}
-          </FormControls.Select>
-        </div>
+        <SettingsDialog onQuit={p.onQuit}>{p.settings}</SettingsDialog>
       </div>
 
       <div className="toolbar-row toolbar-display">

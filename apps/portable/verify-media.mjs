@@ -371,7 +371,7 @@ export async function verifyPortableMedia(target, archive) {
     };
     const stop = async () => {
       await openSettings();
-      await settings.getByRole("button", { name: "Quit Local Media Gallery", exact: true }).click();
+      await settings.getByRole("button", { name: "Quit", exact: true }).click();
       assert.deepEqual(await withDeadline(ended, 10000, "Media qualification host shutdown"), { code: 0, signal: null });
     };
     const checkImage = async (name, surface, source, { colors, dimensions, scroll = true } = {}) => {
