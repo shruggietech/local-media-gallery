@@ -37,7 +37,7 @@ npm test
 npm run check:docs
 ```
 
-Build the documentation website with `npm run build:site`. Its download links follow the canonical published release record. The [brand integration guide](docs/v0.4.6/brand.md) describes the pinned kit and maintainer commands.
+Build the documentation website with `npm run build:site`. Its download links follow the canonical published release record. The [brand integration guide](docs/v0.4.7/brand.md) describes the pinned kit and maintainer commands.
 
 Source and original documentation use [Apache 2.0](LICENSE). Third-party and upstream asset notices are listed in [NOTICE](NOTICE).
 

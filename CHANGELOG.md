@@ -4,6 +4,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+## [0.4.7]
+
 ### Changed
 
 - Add release jumps to the changelog and make schema groups easier to scan
@@ -17,11 +19,16 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
   the homepage walkthrough to the relevant guides.
 - Align mobile site navigation with keyboard order and show a scrolling
   hint for wide documentation tables.
+- Refresh npm, Rust and Python dependencies.
 
 ### Fixed
 
 - Include the PrismJS license in the portable viewer’s embedded notices.
 - Update vulnerable npm and retained Rust dependency resolutions.
+
+### Verification
+
+- 2026-12-04: Verify served Pages files against the qualified export after deployment.
 
 ## [0.4.6]
 
