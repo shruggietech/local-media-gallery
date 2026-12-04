@@ -146,6 +146,7 @@ h2 { font-family: var(--bb-typography-display-family); }
   max-inline-size: none;
   max-block-size: none;
 }
+video.viewer-media--sized { aspect-ratio: var(--viewer-ratio); }
 .viewer-media--fill { --viewer-inline-limit: 100cqw; }
 @property --viewer-scale {
   syntax: "<number>";

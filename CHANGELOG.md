@@ -18,6 +18,10 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 - License notices and viewer JSON use the same compact monospace text size.
 - Enabled click targets use a consistent hand cursor across the gallery.
 
+### Fixed
+
+- Keep videos inside the compact viewer while their metadata loads.
+
 ## [0.4.5]
 
 ### Added
