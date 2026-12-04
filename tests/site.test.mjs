@@ -243,6 +243,7 @@ test('the rendered baseline entry agrees with live publication and unavailable p
 });
 
 test('versioned JSON references preserve raw sources and disclosure behavior', async () => {
+  const { load } = await import('cheerio');
   const model = await createModel(root);
   const page = model.pages.find(page => page.route === '/docs/v0.0.0/platform-matrix/');
   assert.equal(page.raw, '/raw/v0.0.0/platform-matrix.json');
