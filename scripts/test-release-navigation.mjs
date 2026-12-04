@@ -15,8 +15,21 @@ export async function navigationCampaign(){
  const server=createServer((req,res)=>{
   if(req.url==='/slow.svg'){res.setHeader('content-type','image/svg+xml');res.setHeader('cache-control','no-store');setTimeout(()=>res.end('<svg xmlns="http://www.w3.org/2000/svg"/>'),80);return;}
   if(!['/same/','/other/'].includes(req.url)){res.writeHead(404);res.end();return;}
-  const current=req.url==='/same/'?'same':'other';
-  res.setHeader('content-type','text/html');res.end('<!doctype html><title>Navigation fixture</title><h1 data-document="'+(++document)+'">Document</h1><img alt="" src="/slow.svg"><label for="version">Documentation version</label><select id="version" onchange="history.replaceState(null, null, window.location.href); setTimeout(() => window.location.assign(\'/\' + this.value + \'/\'), 75)"><option '+(current==='same'?'selected':'')+'>same</option><option '+(current==='other'?'selected':'')+'>other</option></select>');
+  res.setHeader('content-type','text/html');
+  res.end(`<!doctype html><title>Navigation fixture</title>
+    <h1 data-document="${++document}">Document</h1><img alt="" src="/slow.svg">
+    <label for="version">Documentation version</label>
+    <select id="version" onchange="document.querySelector('button').disabled = !this.value">
+      <option value="">Choose a test destination</option><option>same</option><option>other</option>
+    </select>
+    <button disabled>Open version</button>
+    <script>
+      document.querySelector('button').onclick = () => {
+        const destination = document.querySelector('select').value;
+        history.replaceState(null, null, window.location.href);
+        setTimeout(() => window.location.assign('/' + destination + '/'), 75);
+      };
+    </script>`);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
@@ -27,7 +40,7 @@ export async function navigationCampaign(){
   for(const version of ['same','same','other','other','same']){
    const before=await page.locator('h1').getAttribute('data-document');
    await selectDocumentationVersion(page,version,'/'+version+'/');
-   assert.notEqual(await page.locator('h1').getAttribute('data-document'),before,'Version selection returned before its new document');
+   assert.notEqual(await page.locator('h1').getAttribute('data-document'),before,'Opening the version returned before its new document');
    assert.equal(await page.evaluate(()=>document.readyState),'complete','Replacement document resources are not loaded');
    assert.equal(new URL(page.url()).pathname,'/'+version+'/');
   }

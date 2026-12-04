@@ -4,6 +4,20 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Changed
+
+- Add release jumps to the changelog and make schema groups easier to scan
+  while preserving links to individual definitions.
+- Make documentation search easy to open on mobile, prioritize relevant
+  matches, and show excerpts from guides and versioned references.
+- Add a first-run guide and grouped documentation navigation. Apply version
+  changes explicitly and preserve the current topic when available.
+
+- Put the current Windows and Linux downloads first on the website and link
+  the homepage walkthrough to the relevant guides.
+- Align mobile site navigation with keyboard order and show a scrolling
+  hint for wide documentation tables.
+
 ### Fixed
 
 - Include the PrismJS license in the portable viewer’s embedded notices.
@@ -456,3 +470,5 @@ Native qualification and platform package candidates updated on 2026-10-31; prod
 - Packaging readiness (2026-10-30): fetch the complete locked Cargo source graph before offline metadata/notices and expensive builds, fail on unavailable source directories, and retain actual fresh/partial source-store evidence. Preserve target-filtered notice scope and all native/integrity checks.
 - Delivery policy (2026-10-30): remove project signing commands and signature-resource gates. Use complete inventory/hash/mode/ownership authority, preserve ordinary native compiler metadata, report actual quarantine assessments, and make no signing/notarization credential a release prerequisite. Historical receipts remain unchanged.
 - Maintenance inputs (2026-10-30): update parser to8.72.1 and Lucide to1.62.0 with exact manifest/lock declarations; enforce declaration consistency and key Cargo cache snapshots by source identity while retaining compiler validation and unconditional qualification.
+
+Documentation correction 2026-12-04, v0.4.6: Remove outdated pre-publication wording from the published installation guide. Previous digest be2d9f079b9606c89a4b9e54b6ca64707863911ccafc30173e5517b7a3ec3caf; corrected digest 0e7169fa721a18456bc6babaedf77550fb146d3c4446922293f989b8f5ed7fed.

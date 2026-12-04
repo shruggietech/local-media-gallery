@@ -37,7 +37,7 @@ export const escape = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const plain = (token) =>
-  (token.children ?? []).map((t) => (t.type === 'image' ? t.content : t.content)).join('');
+  (token.children ?? []).map((t) => t.type.endsWith('break') ? ' ' : t.content).join('');
 const slug = (text) =>
   text
     .toLowerCase()
@@ -63,11 +63,15 @@ export function rewriteLink(href, source, inventory) {
   return inventory.get(resolved) + (match[2] ?? '');
 }
 
-export function renderMarkdown(source, resolveLink) {
+export function renderMarkdown(source, resolveLink, { currentIndex = false } = {}) {
   const md = new MarkdownIt({ html: false, linkify: false, typographer: false });
   const headings = [];
   const counts = new Map();
   const text = [];
+  md.renderer.rules.table_open = () =>
+    '<div class="table-scroll-frame"><p class="table-scroll-hint">Scroll horizontally if needed.</p>\n' +
+    '<div class="table-scroll" role="group" aria-label="Scrollable table" tabindex="0"><table>\n';
+  md.renderer.rules.table_close = () => '</table></div></div>\n';
   md.renderer.rules.fence = (tokens, index) => {
     const token = tokens[index];
     const language = token.info.trim().split(/\s/)[0];
@@ -99,8 +103,21 @@ export function renderMarkdown(source, resolveLink) {
     });
   }
   visit(tokens);
+  // The current docs hub supplies its own heading and topic groups. Retain the
+  // remaining source prose, anchored sections, and technical tables.
+  let content = tokens;
+  if (currentIndex) {
+    assert.equal(tokens[0]?.tag, 'h1', 'Current documentation index starts with its title');
+    content = tokens.slice(3);
+    const tableStart = content.findIndex((token) => token.type === 'table_open');
+    const tableEnd = content.findIndex((token, index) => index > tableStart && token.type === 'table_close');
+    const firstCell = content.slice(tableStart, tableEnd).find((token) => token.type === 'inline');
+    if (tableStart >= 0 && tableEnd > tableStart && ['Topic', 'Chapter'].includes(firstCell?.content)) {
+      content.splice(tableStart, tableEnd - tableStart + 1);
+    }
+  }
   return {
-    html: md.renderer.render(tokens, md.options, {}),
+    html: md.renderer.render(content, md.options, {}),
     headings,
     text: text.join(' '),
     title: headings[0]?.title ?? 'Reference',
@@ -132,17 +149,50 @@ export function validateRelease(record,options={}) {
 
 const pointerSegment = (key) => key.replaceAll('~', '~0').replaceAll('/', '~1');
 const pointerId = (pointer) => `schema-${Buffer.from(pointer || 'root').toString('hex')}`;
-export function renderSchema(value, pointer = '', reference = false) {
+function renderSchemaNode(value, pointer, reference, label) {
   const id = pointerId(pointer);
+  const disclosures = label !== undefined;
   if (value === null || typeof value !== 'object') {
     const text =
       reference && typeof value === 'string' && value.startsWith('#/')
         ? `<a href="#${pointerId(value.slice(1))}">${escape(JSON.stringify(value))}</a>`
         : escape(JSON.stringify(value));
-    return `<span id="${id}">${text}</span>`;
+    const focusable = disclosures ? ' tabindex="-1"' : '';
+    return `<span id="${id}"${focusable}>${text}</span>`;
   }
+
+  const array = Array.isArray(value);
   const entries = Object.entries(value);
-  return `<details open id="${id}"><summary>${Array.isArray(value) ? `Array (${entries.length})` : `Object (${entries.length})`}</summary><dl>${entries.map(([key, child]) => `<div><dt>${escape(key)}</dt><dd>${renderSchema(child, `${pointer}/${pointerSegment(key)}`, key === '$ref' || key === '$dynamicRef')}</dd></div>`).join('')}</dl></details>`;
+  const count = entries.length;
+  const kind = array ? (count === 1 ? 'item' : 'items') : (count === 1 ? 'property' : 'properties');
+  const summary = disclosures ? `${label} (${count} ${kind})` : `${array ? 'Array' : 'Object'} (${count})`;
+  const root = pointer === '';
+  const open = !disclosures || root ? ' open' : '';
+  const marker = disclosures && root ? ' data-schema-disclosures' : '';
+  const members = entries.map(([key, child]) => {
+    const childLabel = disclosures ? (array ? `Item ${Number(key) + 1}` : key || '(empty key)') : undefined;
+    const childReference = key === '$ref' || key === '$dynamicRef';
+    const childHtml = renderSchemaNode(child, `${pointer}/${pointerSegment(key)}`, childReference, childLabel);
+    return `<div><dt>${escape(key)}</dt><dd>${childHtml}</dd></div>`;
+  }).join('');
+  return `<details${open} id="${id}"${marker}><summary>${escape(summary)}</summary><dl>${members}</dl></details>`;
+}
+
+export function renderSchema(value, pointer = '', reference = false) {
+  return renderSchemaNode(value, pointer, reference);
+}
+
+function renderSchemaDisclosures(value) {
+  return renderSchemaNode(value, '', false, 'Schema');
+}
+
+function schemaSearchText(schema) {
+  const labels = [schema.title, schema.description].filter((value) => typeof value === 'string' && value);
+  const fields = Object.keys(schema.properties ?? {});
+  const context = fields.length
+    ? 'Defined fields include ' + fields.join(', ')
+    : 'Versioned JSON validation rules';
+  return [...labels, context].join('. ') + '.';
 }
 
 export async function confinedRead(base, relative) {
@@ -171,6 +221,16 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
   const pages = [];
   const search = [];
   const originals = new Map();
+  function addVersionedPage(page, text = page.text) {
+    pages.push(page);
+    search.push({
+      version: page.version,
+      title: page.title,
+      headings: (page.headings ?? []).filter((heading) => heading.level > 1).map((heading) => heading.title),
+      text,
+      href: page.route,
+    });
+  }
   async function source(sourcePath, route, rawPath, version, capturedPath = sourcePath) {
     const bytes = await confinedRead(base, capturedPath);
     inventory.set(`${version}:${sourcePath}`, route);
@@ -254,23 +314,39 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
         const value = JSON.parse(bytes);
         const validateContract = ajv.compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/' + contract.definition });
         assert.ok(validateContract(value), 'Invalid owned contract: ' + ajv.errorsText(validateContract.errors));
-        pages.push({route,version:snapshot.version,topic:contract.topic,title:contract.title,
-          html:'<h1>' + escape(contract.title) + '</h1>' + renderSchema(value),raw:rawPath});
+        const context = contract.topic === 'platform-matrix'
+          ? 'Target platforms, package formats, and host dependencies.'
+          : 'Versioned reference fields include ' + Object.keys(value).join(', ') + '.';
+        addVersionedPage({
+          route,
+          version: snapshot.version,
+          topic: contract.topic,
+          title: contract.title,
+          html: '<h1>' + escape(contract.title) + '</h1>' + renderSchema(value),
+          raw: rawPath,
+        }, context);
       }
-      pages.push({
+      addVersionedPage({
         route: `/docs/${snapshot.version}/schema/`,
         version: snapshot.version,
         topic: 'schema',
         title: 'Application JSON Schema',
-        html: `<h1>Application JSON Schema</h1><p>Version ${snapshot.version}. Application contracts do not constrain external sidecars.</p>${renderSchema(schema)}`,
+        html: `<h1>Application JSON Schema</h1><p>Version ${snapshot.version}. Application contracts do not constrain external sidecars.</p>${renderSchemaDisclosures(schema)}`,
         raw: `/raw/${snapshot.version}/local-media-gallery.schema.json`,
-      });
+      }, schemaSearchText(schema));
     }
     for(const entry of snapshot.additionalSchemas??[]){
       assert.match(entry.topic,/^[a-z][a-z0-9-]*$/);assert.ok(entry.source.startsWith('schemas/'+snapshot.version+'/')&&entry.source.endsWith('.schema.json'));
       const route='/docs/'+snapshot.version+'/'+entry.topic+'/';const rawPath='/raw/'+snapshot.version+'/'+path.posix.basename(entry.source);
       const bytes=await source(entry.source,route,rawPath,snapshot.version);const schema=JSON.parse(bytes);assert.equal(schema['x-release-version'],snapshot.version.slice(1));new Ajv({strict:false,validateFormats:false}).compile(schema);
-      pages.push({route,version:snapshot.version,topic:entry.topic,title:entry.title,html:'<h1>'+escape(entry.title)+'</h1>'+renderSchema(schema),raw:rawPath});
+      addVersionedPage({
+        route,
+        version: snapshot.version,
+        topic: entry.topic,
+        title: entry.title,
+        html: '<h1>' + escape(entry.title) + '</h1>' + renderSchemaDisclosures(schema),
+        raw: rawPath,
+      }, schemaSearchText(schema));
     }
     inventory.set(`${snapshot.version}:CHANGELOG.md`, '/changelog/');
     inventory.set(`${snapshot.version}:SECURITY.md`, '/support/');
@@ -288,21 +364,17 @@ export async function createModel(base, suppliedManifest, {releaseRecord,allowFi
     }
     for (const topic of snapshot.topics) {
       const filename = `${snapshot.source}/${topic}.md`;
-      const rendered = renderMarkdown(originals.get(`${snapshot.version}:${filename}`), (href) =>
-        rewriteLink(href, filename, links),
+      const rendered = renderMarkdown(
+        originals.get(`${snapshot.version}:${filename}`),
+        (href) => rewriteLink(href, filename, links),
+        { currentIndex: topic === 'index' && snapshot.version === manifest.latest },
       );
-      pages.push({
+      addVersionedPage({
         ...rendered,
         route: topicRoute(snapshot.version, topic),
         version: snapshot.version,
         topic,
         raw: `/raw/${snapshot.version}/docs/${topic}.md`,
-      });
-      search.push({
-        version: snapshot.version,
-        title: rendered.title,
-        text: rendered.text,
-        href: topicRoute(snapshot.version, topic),
       });
     }
   }

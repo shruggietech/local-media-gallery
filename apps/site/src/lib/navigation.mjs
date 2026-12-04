@@ -44,15 +44,40 @@ export function switchTopic(versions, version, topic) {
   };
 }
 
-/** @template {{ version: string, title: string, text: string }} T @param {T[]} entries @param {string} query @param {string} version */
+function searchWords(text) {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // Match simple singular/plural pairs such as sidecar and sidecars.
+  return words.map((word) => word.length > 3 && /(?<![sui])s$/.test(word) ? word.slice(0, -1) : word);
+}
+
+function searchExcerpt(text, terms) {
+  const body = text.replace(/\s+/gu, ' ').trim();
+  const lower = body.toLowerCase();
+  const matches = terms.map((term) => lower.indexOf(term)).filter((index) => index >= 0);
+  const start = matches.length ? Math.max(0, Math.min(...matches) - 40) : 0;
+  const end = start + 158;
+  return (start ? '…' : '') + body.slice(start, end).trim() + (end < body.length ? '…' : '');
+}
+
+/** @template {{ version: string, title: string, text: string, headings?: string[] }} T @param {T[]} entries @param {string} query @param {string} version */
 export function searchEntries(entries, query, version) {
-  const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  return entries
-    .filter(
-      (entry) =>
-        entry.version === version &&
-        words.every((word) => `${entry.title} ${entry.text}`.toLocaleLowerCase().includes(word)),
-    )
-    .slice(0, 20);
+  const terms = [...new Set(searchWords(query))];
+  if (!terms.length) return [];
+  const matches = [];
+  for (const entry of entries) {
+    if (entry.version !== version) continue;
+    const title = searchWords(entry.title).join(' ');
+    const headings = searchWords((entry.headings ?? []).join(' ')).join(' ');
+    const body = searchWords(entry.text).join(' ');
+    if (!terms.every((term) => title.includes(term) || headings.includes(term) || body.includes(term))) continue;
+    matches.push({
+      entry,
+      titleHits: terms.filter((term) => title.includes(term)).length,
+      headingHits: terms.filter((term) => headings.includes(term)).length,
+    });
+  }
+  return matches
+    .sort((a, b) => b.titleHits - a.titleHits || b.headingHits - a.headingHits)
+    .slice(0, 20)
+    .map(({ entry }) => ({ ...entry, excerpt: searchExcerpt(entry.text, terms) }));
 }

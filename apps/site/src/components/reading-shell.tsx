@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 'use client';
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
 import { RootProvider } from 'fumadocs-ui/provider/next';
+import { SidebarItem } from 'fumadocs-ui/components/sidebar/base';
 import {
   Sidebar,
   SidebarProvider,
@@ -11,10 +12,23 @@ import {
 } from 'fumadocs-ui/layouts/docs/slots/sidebar';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { DocsPage, DocsBody } from 'fumadocs-ui/page';
-import type { Root } from 'fumadocs-core/page-tree';
+import type { Item, Root } from 'fumadocs-core/page-tree';
 import type { TOCItemType } from 'fumadocs-core/toc';
+import { Button } from '@brand/web/react/server';
 import { DiagramTools } from './diagrams';
 import { CodeTools } from './code-tools';
+import { DocsSearch } from './docs-controls';
+
+const ActiveTopic = createContext('');
+
+function TopicLink({ item }: { item: Item }) {
+  const active = useContext(ActiveTopic) === item.url;
+  return (
+    <SidebarItem className="docs-topic-link" href={item.url} active={active} aria-current={active ? 'page' : undefined}>
+      {item.name}
+    </SidebarItem>
+  );
+}
 
 function AccessibleSidebar(props: SidebarProps) {
   const { open, setOpen, mode } = useSidebar();
@@ -159,47 +173,79 @@ export function ReadingShell({
   toc,
   controls,
   children,
+  indexHref,
+  activeHref,
+  version,
 }: {
   tree: Root;
   toc: TOCItemType[];
   controls: React.ReactNode;
   children: React.ReactNode;
+  indexHref: string;
+  activeHref: string;
+  version: string;
 }) {
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const [searchRequested, setSearchRequested] = useState(false);
   return (
     <RootProvider theme={{ enabled: false }} search={{ enabled: false }}>
-      <DocsLayout
-        slots={{
-          sidebar: {
-            provider: SidebarProvider,
-            root: AccessibleSidebar,
-            trigger: SidebarTrigger,
-            useSidebar,
-          },
-        }}
-        tree={tree}
-        tabs={false}
-        searchToggle={{ enabled: false }}
-        themeSwitch={{ enabled: false }}
-        nav={{ title: 'Documentation', transparentMode: 'none' }}
-        sidebar={{ collapsible: false, prefetch: false, banner: controls }}
-        containerProps={{
-          className: 'documentation-shell',
-          style: { '--fd-docs-height': 'var(--site-scroll-height, calc(100dvh - 5rem))' } as CSSProperties,
-        }}
-      >
-        <DocsPage
-          slots={{ container: ReadingArticle }}
-          toc={toc}
-          breadcrumb={{ enabled: false }}
-          footer={{ enabled: false }}
-          tableOfContent={{ single: true, component: <ReadingToc items={toc} /> }}
-          tableOfContentPopover={{ component: <ReadingToc items={toc} compact /> }}
+      <ActiveTopic.Provider value={activeHref}>
+        <DocsLayout
+          slots={{
+            sidebar: {
+              provider: SidebarProvider,
+              root: AccessibleSidebar,
+              trigger: SidebarTrigger,
+              useSidebar,
+            },
+          }}
+          tree={tree}
+          tabs={false}
+          searchToggle={{ enabled: false }}
+          themeSwitch={{ enabled: false }}
+          nav={{
+            title: (props) => <a {...props}>Documentation</a>,
+            url: indexHref,
+            transparentMode: 'none',
+            children: (
+              <div className="docs-search-entry">
+                <Button
+                  variant="secondary"
+                  onClick={(event) => {
+                    const dialog = searchDialog.current;
+                    if (!dialog || dialog.open) return;
+                    event.currentTarget.focus();
+                    dialog.showModal();
+                    dialog.querySelector('input')?.focus();
+                    setSearchRequested(true);
+                  }}
+                >
+                  Search
+                </Button>
+              </div>
+            ),
+          }}
+          sidebar={{ collapsible: false, prefetch: false, banner: controls, components: { Item: TopicLink } }}
+          containerProps={{
+            className: 'documentation-shell',
+            style: { '--fd-docs-height': 'var(--site-scroll-height, calc(100dvh - 5rem))' } as CSSProperties,
+          }}
         >
-          <DocsBody>{children}</DocsBody>
-          <CodeTools />
-          <DiagramTools />
-        </DocsPage>
-      </DocsLayout>
+          <DocsPage
+            slots={{ container: ReadingArticle }}
+            toc={toc}
+            breadcrumb={{ enabled: false }}
+            footer={{ enabled: false }}
+            tableOfContent={{ single: true, component: <ReadingToc items={toc} /> }}
+            tableOfContentPopover={{ component: <ReadingToc items={toc} compact /> }}
+          >
+            <DocsBody>{children}</DocsBody>
+            <CodeTools />
+            <DiagramTools />
+          </DocsPage>
+        </DocsLayout>
+        <DocsSearch key={version} version={version} dialogRef={searchDialog} requested={searchRequested} />
+      </ActiveTopic.Provider>
     </RootProvider>
   );
 }
