@@ -275,7 +275,7 @@ async function verifyFirstRunDocumentation(page, origin, manifest, record) {
     if (!desktop) await page.getByRole('button', { name: 'Open Sidebar', exact: true }).click();
     await sidebar.waitFor();
     for (const group of ['Start here', 'Everyday use', 'Technical reference']) {
-      assert.ok(await sidebar.getByText(group, { exact: true }).isVisible(), 'The sidebar shows ' + group);
+      await sidebar.getByText(group, { exact: true }).waitFor({ state: 'visible' });
     }
     const activeTopic = sidebar.locator('a.docs-topic-link[aria-current="page"]');
     assert.equal(await activeTopic.getAttribute('href'), installation, 'The chapter link marks the displayed page');
