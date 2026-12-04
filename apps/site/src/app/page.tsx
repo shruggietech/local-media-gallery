@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { model } from '../lib/model';
-import { landingDocs } from '../lib/navigation.mjs';
-const portableDownloadLabels: Record<string, string> = {
+import { landingDocs, switchTopic } from '../lib/navigation.mjs';
+
+const portableDownloadLabels: Partial<Record<string, string>> = {
   windows: 'Windows x64 ZIP',
   linux: 'Linux x64 tar.gz',
 };
+
 function Landscape({ scene }: { scene: number }) {
   return (
     <svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -27,38 +29,94 @@ function Landscape({ scene }: { scene: number }) {
     </svg>
   );
 }
+
+function taskLink(version: string, topic: string, ...headingIds: string[]) {
+  const { href } = switchTopic(model.manifest.snapshots, version, topic);
+  const page = model.pages.find(({ route }) => route === href);
+  const heading = headingIds.find((id) => page?.headings?.some((entry) => entry.id === id));
+  return heading ? `${href}#${heading}` : href;
+}
+
 export default function Home() {
   const docs = landingDocs(model.manifest);
   const release = model.release;
   const portable = release?.artifacts.every((asset) => asset.edition === 'portable');
+  const downloads = (release?.artifacts ?? []).map((artifact) => ({
+    ...artifact,
+    label:
+      (portable ? portableDownloadLabels[artifact.platform] : undefined) ??
+      `Download ${artifact.edition} for ${artifact.platform} (${artifact.architecture}) - ${artifact.delivery}`,
+  }));
   return (
     <div className="landing">
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
           <p className="eyebrow">
             <span className="status-dot" />
-            {model.release ? 'Version ' + model.release.version : 'IN DEVELOPMENT'}
+            {release ? 'Version ' + release.version : 'IN DEVELOPMENT'}
             <span className="eyebrow-rule" />
           </p>
           <h1 id="hero-title">
-            Your media
-            <br />
-            presented
-            <br />
-            <em>beautifully.</em>
+            Browse local <em>photos and videos</em>
           </h1>
           <p className="lead">A lightweight, interactive gallery for browsing local images and videos.</p>
           <div className="landing-actions">
-            <a className="primary-link" href="/docs/">
-              Read the documentation <span aria-hidden="true">↗</span>
-            </a>
-            <a className="secondary-link" href="https://github.com/shruggietech/local-media-gallery">
-              Explore the source <span aria-hidden="true">↗</span>
+            {release && (
+              <a className="primary-link" href="#availability">
+                Download latest release
+              </a>
+            )}
+            <a className={release ? 'secondary-link' : 'primary-link'} href="/docs/">
+              Read the documentation
             </a>
           </div>
+          <section className="editions" aria-labelledby="availability">
+            <h2 id="availability" tabIndex={-1}>
+              {release ? 'Choose your download' : 'Download availability'}
+            </h2>
+            {portable && (
+              <p>Extract the archive and open the launcher. The gallery uses an installed browser in its own app window.</p>
+            )}
+            <div className="edition-list">
+              {release ? (
+                <>
+                  <ul className="platform-downloads" role="list">
+                    {downloads.map(({ url, label, delivery }) => (
+                      <li key={url}>
+                        <a href={url} data-delivery={delivery}>{label}</a>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="release-links">
+                    {release.checksums && <a href={release.checksums}>SHA-256 checksum file</a>}
+                    {release.releaseUrl && <a href={release.releaseUrl}>Release notes</a>}
+                    <a href="https://github.com/shruggietech/local-media-gallery/releases">Earlier releases on GitHub</a>
+                  </p>
+                  <details className="release-hashes">
+                    <summary>Archive SHA-256 hashes</summary>
+                    <dl>
+                      {downloads.map(({ url, label, sha256 }) => (
+                        <div key={url}>
+                          <dt>{label}</dt>
+                          <dd><code>{sha256}</code></dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                </>
+              ) : (
+                <p className="availability-note">
+                  No packages have been published.{' '}
+                  {docs.status === 'specification'
+                    ? `The documentation describes the ${docs.version} specification baseline.`
+                    : `Read the ${docs.version} documentation to learn more.`}
+                </p>
+              )}
+            </div>
+          </section>
         </div>
         <figure className="gallery-preview">
-          <div className="preview-toolbar">
+          <div className="preview-toolbar" aria-hidden="true">
             <span>
               <i />
               <i />
@@ -67,7 +125,7 @@ export default function Home() {
             <span>weekend / selects</span>
             <span>6 items</span>
           </div>
-          <div className="contact-sheet">
+          <div className="contact-sheet" aria-hidden="true">
             {['ridge.jpg', 'afterlight.jpg', 'dunes.jpg', 'shore.mp4', 'summit.jpg', 'stillwater.jpg'].map(
               (name, i) => (
                 <div className={'preview-tile tile-' + i} key={name}>
@@ -80,102 +138,37 @@ export default function Home() {
               ),
             )}
           </div>
-          <figcaption>
-            <span>ILLUSTRATIVE GALLERY PREVIEW</span>
-            <span>Images and video, together.</span>
-          </figcaption>
+          <figcaption>Illustrative gallery preview</figcaption>
         </figure>
       </section>
       <section className="workflow" aria-labelledby="workflow-title">
-        <div className="section-heading">
-          <p className="eyebrow">FROM FOLDER TO FOCUS</p>
-          <h2 id="workflow-title">
-            From folder
-            <br />
-            to gallery.
-          </h2>
-          <p>
-            Start with a directory of media. Browse the collection, then give an image or video the space it
-            deserves.
-          </p>
-        </div>
-        <ol>
+        <h2 id="workflow-title">Get started</h2>
+        <ol role="list">
           {[
             {
               title: 'Open a folder',
               text: 'Choose a directory of local images and videos. The originals stay where you keep them.',
-              href: docs.overview,
+              href: taskLink(docs.version, 'gallery-lifecycle', 'open-a-folder', 'opening-and-discovery'),
             },
             {
-              title: 'Find your rhythm',
-              text: 'Move through the collection as a gallery, with images and videos in one view.',
-              href: docs.interfaces,
+              title: 'Find media',
+              text: 'Use search and filters to find items in your collection.',
+              href: taskLink(docs.version, 'browsing-and-playback', 'find-media', 'collection-presentation'),
             },
             {
-              title: 'Keep it in focus',
-              text: 'Open an item for a closer look, then return to the collection without losing your place.',
-              href: docs.interfaces,
+              title: 'Open an item',
+              text: 'View a photo or play a video, then return to the gallery.',
+              href: taskLink(docs.version, 'browsing-and-playback', 'open-an-item', 'item-information'),
             },
-          ].map((step, i) => (
+          ].map((step) => (
             <li key={step.title}>
-              <span className="step-number">0{i + 1}</span>
-              <div>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </div>
-              <a href={step.href} aria-label={'Read about ' + step.title.toLowerCase()}>
-                ↗
-              </a>
+              <h3>
+                <a href={step.href}>{step.title}</a>
+              </h3>
+              <p>{step.text}</p>
             </li>
           ))}
         </ol>
-      </section>
-      <section className="editions" aria-labelledby="availability">
-        <div>
-          <p className="eyebrow">A LOCAL STARTING POINT</p>
-          <h2 id="availability">
-            Download the gallery.
-          </h2>
-          {portable ? <p>Extract the archive and open the launcher. The gallery uses an installed browser in its own app window.</p> : null}
-        </div>
-        <div className="edition-list">
-          {release ? (
-            <ul>
-              {release.artifacts.map((a) => (
-                <li key={a.url}>
-                  <a href={a.url} data-delivery={a.delivery}>
-                    {portable
-                      ? portableDownloadLabels[a.platform]
-                      : `Download ${a.edition} for ${a.platform} (${a.architecture}) - ${a.delivery}`}
-                  </a>
-                  <code>SHA-256 {a.sha256}</code>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="availability-note">
-              No packages have been published. The documentation describes the {docs.version} specification baseline.
-            </p>
-          )}
-          {release?.checksums && <p><a href={release.checksums}>SHA-256 checksum file</a></p>}
-          {release && (
-            <p>
-              {release.releaseUrl && <><a href={release.releaseUrl}>Release notes</a>{' · '}</>}
-              <a href="https://github.com/shruggietech/local-media-gallery/releases">Earlier releases on GitHub</a>
-            </p>
-          )}
-        </div>
-      </section>
-      <section className="reading-prompt">
-        <p className="eyebrow">EXPLORE THE DETAILS</p>
-        <h2>
-          Explore the
-          <br />
-          documentation.
-        </h2>
-        <a className="primary-link" href={docs.overview}>
-          Read the product overview <span aria-hidden="true">↗</span>
-        </a>
       </section>
     </div>
   );

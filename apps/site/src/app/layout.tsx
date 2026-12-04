@@ -61,12 +61,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   />
                   <span>Local Media Gallery</span>
                 </a>
+                <ThemeControl />
                 <nav aria-label="Main navigation">
                   <a href="/docs/">Documentation</a>
                   <a href="/changelog/">Changelog</a>
                   <a href="/support/">Support</a>
                 </nav>
-                <ThemeControl />
               </header>
             }
           >
