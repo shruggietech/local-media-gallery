@@ -1,0 +1,23 @@
+{
+  "version": "0.4.6",
+  "targets": [
+    {
+      "target": "windows-x64",
+      "platform": "windows",
+      "architecture": "x86_64",
+      "archive": "zip",
+      "executable": "LocalMediaGallery.exe",
+      "browser": "Installed Microsoft Edge, Google Chrome, Brave, or Chromium",
+      "supportedHost": "Windows 11 x64"
+    },
+    {
+      "target": "linux-x64",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "archive": "tar.gz",
+      "executable": "LocalMediaGallery",
+      "browser": "Installed Google Chrome, Chromium, Microsoft Edge, or Brave",
+      "supportedHost": "Ubuntu 24.04 x64 desktop"
+    }
+  ]
+}
