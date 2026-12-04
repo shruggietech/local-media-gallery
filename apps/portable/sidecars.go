@@ -128,9 +128,6 @@ func sidecarType(id string) sidecarSchema {
 	if len(id) <= 2 {
 		title = strings.ToUpper(id)
 	}
-	if id == makeIndexSchemaID {
-		title = "MakeIndex"
-	}
 	patterns := make([]sidecarPattern, 0, 3)
 	for _, spelling := range []string{id, strings.Join(words, "-"), strings.ToUpper(id)} {
 		suffix := "_" + spelling + ".json"

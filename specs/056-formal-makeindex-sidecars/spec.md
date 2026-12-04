@@ -11,7 +11,7 @@ v0.4.5 for Windows and Ubuntu.
 
 - A viewer opening an asset with a valid MakeIndex sidecar can see its
   original filename, any existing ExifTool view, and the full source JSON in
-  a collapsed MakeIndex section beside any AI or Nastia sections.
+  a collapsed Meta section beside any AI or Nastia sections.
 - A viewer with an older gallery can still see the recognized original
   filename and ExifTool fields from a historical sidecar.
 
@@ -24,7 +24,7 @@ v0.4.5 for Windows and Ubuntu.
   malformed, schema-invalid, and directory records in formal selection.
   Require a nonempty original filename for the media Details view.
 - FR-003 Project the original name and ExifTool records from that same
-  validated file. Preserve the source text in the collapsed MakeIndex
+  validated file. Preserve the source text in the collapsed Meta
   section and the existing no-wrap ExifTool presentation.
 - FR-004 If no formal file matches, recognize the historical full-name
   underscore sidecar using the legacy file checker. Only its existing

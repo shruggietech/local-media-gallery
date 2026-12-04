@@ -18,7 +18,7 @@ identity and native version information, opens File Explorer Details, and
 exercises startup discovery. The Ubuntu feasibility check records what
 the file manager shows for the extracted binary and verifies `--version`.
 
-Hosted Edge on Windows and Chrome on Ubuntu check VP8 and VP9 WebM playback and seeking, still WebP rendering, and first-frame and animated rendering for WebP, GIF, and APNG. They check centered viewer controls, bounded image panning, and wheel zoom with ordinary and reduced motion. Both also check schema-driven sidecar names, precedence for MakeIndex records, historical fallback, and behavior with missing or invalid JSON. Media playback beyond tested fixtures depends on the installed browser.
+Hosted Edge on Windows and Chrome on Ubuntu check VP8 and VP9 WebM playback and seeking, still WebP rendering, and first-frame and animated rendering for WebP, GIF, and APNG. They check centered viewer controls, bounded image panning, and wheel zoom with ordinary and reduced motion. Both also check schema-driven sidecar names, precedence for Meta records, historical fallback, and behavior with missing or invalid JSON. Media playback beyond tested fixtures depends on the installed browser.
 
 Use the checksum file from the [matching GitHub release](https://github.com/shruggietech/local-media-gallery/releases/tag/v0.4.5) to verify your downloaded archive.
 

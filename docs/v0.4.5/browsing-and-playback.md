@@ -20,7 +20,7 @@ The **Show file names on cards** setting applies to Grid and Tiled. List always 
 
 Select a tile or row to open the viewer. Use the star, **Details**, and **Close** beside the filename. **Previous**, the item count, and **Next** sit centered below the media. Navigation follows the current search, sort, and filter results. **Details** shows the path relative to the gallery, extension, size, modification time, and any available dimensions or video duration.
 
-Supported adjacent JSON sidecars add collapsible sections to **Details**. MakeIndex metadata can also show the original filename and ExifTool entries. [Metadata and sidecars](metadata-and-sidecars.md)
+Supported adjacent JSON sidecars add collapsible sections to **Details**. A Meta sidecar can also show the original filename and ExifTool entries. [Metadata and sidecars](metadata-and-sidecars.md)
 
 Images expand to fill the available space by default. Turn off **Stretch to fill** in **Settings** to keep small images at native size. Use the mouse wheel over the media to zoom images and videos in an `_loops` directory. Zoom eases between sizes or updates immediately when the system requests reduced motion. If a zoomed image extends beyond the view, drag it with the primary mouse button to pan. Opening a different item resets zoom and pan.
 

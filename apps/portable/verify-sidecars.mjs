@@ -367,13 +367,13 @@ export async function verifyPortableSidecars(target, archive) {
     report.checks.push("Navigation clears old metadata. Valid no-ExifTool, absent, malformed, and unrelated sidecars preserve details and playback");
 
     for (const [name, expectedFiles, expectedName, expectedExif] of [
-      [pairFixture, { MakeIndex: pairMetaFile, Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }, "Original pair.webp", formalExifTool],
+      [pairFixture, { Meta: pairMetaFile, Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }, "Original pair.webp", formalExifTool],
       [nastiaFixture, { Nastia: nastiaBasenameFile }],
       [invalidSchemaFixture, {}],
       [aiFixture, { AI: aiFullNameFile }],
-      [metaBasenameDotFixture, { MakeIndex: metaBasenameDotFile }, "Original basename dot.webp", formalExifTool],
-      [metaFullNameDotFixture, { MakeIndex: metaFullNameDotFile }, "Original full-name dot.webp", formalExifTool],
-      [metaBasenameUnderscoreFixture, { MakeIndex: metaBasenameUnderscoreFile }, "Original basename underscore.webp"],
+      [metaBasenameDotFixture, { Meta: metaBasenameDotFile }, "Original basename dot.webp", formalExifTool],
+      [metaFullNameDotFixture, { Meta: metaFullNameDotFile }, "Original full-name dot.webp", formalExifTool],
+      [metaBasenameUnderscoreFixture, { Meta: metaBasenameUnderscoreFile }, "Original basename underscore.webp"],
       [metaDirectoryFixture, {}],
     ]) {
       const titles = Object.keys(expectedFiles);

@@ -12,7 +12,7 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
   Nastia and AI sidecars. The build discovers supported sidecar schemas
   from the embedded schema directory.
 - Viewer Details validates MakeIndex sidecars against the bundled schema
-  and shows their complete JSON in a collapsed MakeIndex section. It checks
+  and shows their complete JSON in a collapsed Meta section. It checks
   four filename variants while preserving the original filename and
   ExifTool fields for recognized older sidecars.
 

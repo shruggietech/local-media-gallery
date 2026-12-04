@@ -174,7 +174,7 @@ func TestSchemaSidecarsAcceptEveryDeclaredFilename(t *testing.T) {
 			names: []string{"sample.png_Nastia.json", "sample.Nastia.json", "sample.png.Nastia.json", "sample_Nastia.json"},
 		},
 		{
-			want:  sidecarSection{ID: "meta", Title: "MakeIndex", JSON: formalMakeIndexFixture},
+			want:  sidecarSection{ID: "meta", Title: "Meta", JSON: formalMakeIndexFixture},
 			names: []string{"sample.png_meta.json", "sample.meta.json", "sample.png.meta.json", "sample_meta.json"},
 		},
 	}
@@ -285,7 +285,7 @@ func TestFormalMakeIndexProjectsTheSelectedSidecar(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &details); err != nil {
 				t.Fatal(err)
 			}
-			want := sidecarSection{ID: "meta", Title: "MakeIndex", JSON: tt.wantDocument}
+			want := sidecarSection{ID: "meta", Title: "Meta", JSON: tt.wantDocument}
 			wantExif := tt.wantExif
 			if wantExif != "" {
 				wantExif = "[\n" + wantExif + "\n]"

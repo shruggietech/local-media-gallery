@@ -44,10 +44,10 @@ first valid file for each schema.
 | Schema | First | Second | Third | Fourth |
 | --- | --- | --- | --- | --- |
 | AI | `photo.AI.json` | `photo.webp_AI.json` | `photo.webp.AI.json` | `photo_AI.json` |
-| MakeIndex | `photo.webp_meta.json` | `photo.meta.json` | `photo.webp.meta.json` | `photo_meta.json` |
+| Meta | `photo.webp_meta.json` | `photo.meta.json` | `photo.webp.meta.json` | `photo_meta.json` |
 | Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` | `photo.webp.Nastia.json` | `photo_Nastia.json` |
 
-Each accepted sidecar has a collapsed section for its raw JSON. A MakeIndex file record also shows **Original filename** from `Name` and present **Advanced** ExifTool entries. If none of the MakeIndex patterns yields an accepted record, a historical `photo.webp_meta.json` can still supply those two fields. The viewer reads the original files in place, with a 16 MiB limit per sidecar.
+Each accepted sidecar has a collapsed section for its raw JSON. A Meta file record also shows **Original filename** from `Name` and present **Advanced** ExifTool entries. If none of the Meta patterns yields an accepted record, a historical `photo.webp_meta.json` can still supply those two fields. The viewer reads the original files in place, with a 16 MiB limit per sidecar.
 
 To enroll another format, add a Draft 2020-12 `<type>.schema.json` file to
 [`sidecar-schemas/`](sidecar-schemas/). Use a lowercase type containing

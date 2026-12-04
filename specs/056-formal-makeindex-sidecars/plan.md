@@ -2,7 +2,7 @@
 
 Use the existing embedded Draft 2020-12 validator, rooted handles, and
 sidecar rendering. Add the supplied schema under the stable meta identity
-and give the sidebar section the MakeIndex display name. Keep the formal
+and use its derived Meta display name in the sidebar. Keep the formal
 schema unchanged. Recognize the FullName and Name aliases in the shared
 filename parser.
 
