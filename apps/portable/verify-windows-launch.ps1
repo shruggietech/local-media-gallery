@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [string]$SecondFolder,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
-    [ValidateRange(1, 2)][int]$ImageLaunches
+    [ValidateRange(1, 2)][int]$ImageLaunches,
+    [string]$QuitButtonLabel = 'Quit'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -426,7 +427,7 @@ function Switch-Folder($Window) {
 
 function Quit-Gallery($Window, $Process) {
     Click-Button $Window 'Settings'
-    Click-Button $Window 'Quit'
+    Click-Button $Window $QuitButtonLabel
     if (!$Process.WaitForExit(10000) -or $Process.ExitCode -ne 0) { throw 'The gallery process did not quit normally.' }
 }
 

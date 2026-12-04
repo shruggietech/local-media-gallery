@@ -33,8 +33,9 @@
 - [x] T007 [P] Update the existing Quit selectors in
   `apps/portable/smoke.mjs`, `apps/portable/verify-media.mjs`,
   `apps/portable/verify-linux-launch.mjs`, and
-  `apps/portable/verify-windows-launch.ps1`. Preserve hosted launch,
-  settings persistence, and actual shutdown checks.
+  `apps/portable/verify-windows-launch.ps1`. Keep the original label
+  for the pinned historical archive in `apps/portable/verify-windows-offline.mjs`.
+  Preserve hosted launch, settings persistence, and actual shutdown checks.
 - [x] T008 [P] Describe the approved changes in `CHANGELOG.md`.
 - [ ] T009 Run repository and portable GitHub Qualification via
   `.github/workflows/portable-qualification.yml`, address findings
