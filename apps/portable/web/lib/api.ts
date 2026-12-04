@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Asset, Config, Snapshot } from "./types";
 
+export interface SidecarFile {
+  id: string;
+  title: string;
+  fileName: string;
+  fullPath: string;
+  json: string;
+  exifToolJson?: string;
+}
+
 export interface SidecarDetails {
   originalFilename?: string;
-  exifTool?: string;
-  sidecars?: { id: string; title: string; json: string }[];
+  sidecars?: SidecarFile[];
 }
 
 async function call<T>(url: string, method = "GET", payload?: unknown, signal?: AbortSignal): Promise<T> {

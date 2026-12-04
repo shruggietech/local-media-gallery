@@ -16,7 +16,7 @@ export default function SettingsDialog({ children, onQuit }: { children: ReactNo
         dialog.current?.showModal();
         setOpen(true);
       }}>Settings</Button>
-    <dialog ref={dialog} id="gallery-settings" className="bb-dialog settings-dialog" closedby="any"
+    <dialog ref={dialog} id="gallery-settings" className="bb-dialog gallery-modal settings-dialog" closedby="any"
       aria-labelledby="settings-title" aria-describedby="settings-description"
       onKeyDown={wrapDialogTab} onClose={() => setOpen(false)}>
       <header className="settings-header">

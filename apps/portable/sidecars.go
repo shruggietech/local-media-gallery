@@ -47,14 +47,17 @@ type sidecarPattern struct {
 }
 
 type sidecarSection struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	JSON  string `json:"json"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	FileName     string `json:"fileName"`
+	FullPath     string `json:"fullPath"`
+	JSON         string `json:"json"`
+	ExifToolJSON string `json:"exifToolJson,omitempty"`
 }
 
 type sidecarDetails struct {
-	*makeIndexDetails
-	Sidecars []sidecarSection `json:"sidecars,omitempty"`
+	OriginalFilename string           `json:"originalFilename,omitempty"`
+	Sidecars         []sidecarSection `json:"sidecars"`
 }
 
 type bundledResourcesOnly struct{}
@@ -175,6 +178,7 @@ func parseSidecarJSON(data []byte) (any, error) {
 
 type openSidecarCandidate struct {
 	file            *os.File
+	fullPath        string
 	legacyMakeIndex bool
 }
 
@@ -204,9 +208,12 @@ func (g *gallery) openSidecars(id, version string, schemas []sidecarSchema) (ope
 			if pattern.baseName {
 				prefix = baseName
 			}
-			if file := g.openAdjacentSidecar(prefix + pattern.suffix); file != nil {
+			candidate := prefix + pattern.suffix
+			if file := g.openAdjacentSidecar(candidate); file != nil {
+				name := sidecarFileName(file, filepath.Base(candidate))
 				match.files = append(match.files, openSidecarCandidate{
 					file:            file,
+					fullPath:        filepath.Join(g.path, filepath.Dir(candidate), name),
 					legacyMakeIndex: schema.id == makeIndexSchemaID && !pattern.baseName && pattern.suffix == "_meta.json",
 				})
 			}
@@ -242,26 +249,36 @@ func readSidecar(file *os.File) []byte {
 func (opened openSidecars) details() sidecarDetails {
 	var details sidecarDetails
 	for _, match := range opened.schemas {
-		raw, fields := match.selectDetails()
+		fullPath, source, fields := match.selectDetails()
+		if fullPath == "" {
+			continue
+		}
+		section := sidecarSection{
+			ID:       match.schema.id,
+			Title:    match.schema.title,
+			FileName: filepath.Base(fullPath),
+			FullPath: fullPath,
+			JSON:     string(source),
+		}
 		if fields != nil {
-			details.makeIndexDetails = fields
+			details.OriginalFilename = fields.OriginalFilename
+			section.ExifToolJSON = fields.ExifTool
 		}
-		if raw != "" {
-			details.Sidecars = append(details.Sidecars, sidecarSection{
-				ID: match.schema.id, Title: match.schema.title, JSON: raw,
-			})
-		}
+		details.Sidecars = append(details.Sidecars, section)
 	}
 	return details
 }
 
-func (match openSchemaSidecar) selectDetails() (string, *makeIndexDetails) {
-	var legacy []byte
+func (match openSchemaSidecar) selectDetails() (string, []byte, *makeIndexDetails) {
+	var legacyPath string
+	var legacySource []byte
 	for index, candidate := range match.files {
-		data := bytes.TrimPrefix(readSidecar(candidate.file), []byte("\xef\xbb\xbf"))
+		source := readSidecar(candidate.file)
 		if candidate.legacyMakeIndex {
-			legacy = data
+			legacyPath = candidate.fullPath
+			legacySource = source
 		}
+		data := bytes.TrimPrefix(source, []byte("\xef\xbb\xbf"))
 		document, err := parseSidecarJSON(data)
 		if err != nil || match.schema.schema.Validate(document) != nil {
 			continue
@@ -276,10 +293,12 @@ func (match openSchemaSidecar) selectDetails() (string, *makeIndexDetails) {
 		for _, unused := range match.files[index+1:] {
 			unused.file.Close()
 		}
-		return string(data), fields
+		return candidate.fullPath, source, fields
 	}
-	if legacy != nil {
-		return "", parseMakeIndexDetails(legacy)
+	if legacySource != nil {
+		if fields := parseMakeIndexDetails(legacySource); fields != nil {
+			return legacyPath, legacySource, fields
+		}
 	}
-	return "", nil
+	return "", nil, nil
 }

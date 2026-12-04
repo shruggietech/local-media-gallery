@@ -10,8 +10,8 @@ import (
 )
 
 type makeIndexDetails struct {
-	OriginalFilename string `json:"originalFilename"`
-	ExifTool         string `json:"exifTool,omitempty"`
+	OriginalFilename string
+	ExifTool         string
 }
 
 type makeIndexObject map[string]json.RawMessage

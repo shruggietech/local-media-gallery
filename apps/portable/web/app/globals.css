@@ -39,13 +39,13 @@ h2 { font-family: var(--bb-typography-display-family); }
 .empty { padding: var(--bb-spacing-component); }
 .bb-app-frame__overlay { z-index: 30; }
 .bb-app-frame__overlay > [data-state]:not(.bb-dialog) { position: fixed; inset: 0; background: var(--lo-dialog-scrim); }
-.settings-dialog {
-  --settings-margin: var(--bb-spacing-control-inline);
+.gallery-modal {
+  --gallery-modal-margin: var(--bb-spacing-control-inline);
   position: fixed;
   inset: 0;
   margin: auto;
-  inline-size: calc(100% - 2 * var(--settings-margin));
-  block-size: calc(100dvh - 2 * var(--settings-margin));
+  inline-size: calc(100% - 2 * var(--gallery-modal-margin));
+  block-size: calc(100dvh - 2 * var(--gallery-modal-margin));
   max-inline-size: none;
   max-block-size: none;
   border: 1px solid var(--lo-border);
@@ -55,7 +55,7 @@ h2 { font-family: var(--bb-typography-display-family); }
   overflow: hidden;
 }
 .settings-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-.settings-dialog::backdrop { background: var(--lo-dialog-scrim); }
+.gallery-modal::backdrop { background: var(--lo-dialog-scrim); }
 .settings-header, .settings-body, .settings-session { padding: var(--bb-spacing-control-inline); }
 .settings-header {
   display: grid;
@@ -171,24 +171,58 @@ h2 { font-family: var(--bb-typography-display-family); }
 .viewer-info dt { color: var(--lo-fg-muted); }
 .viewer-info dd { margin: 0; }
 .viewer-info dt, .viewer-info dd { overflow-wrap: anywhere; }
-.viewer-advanced { margin-block-start: 10px; }
-.viewer-advanced > summary { min-block-size: var(--bb-interaction-target-minimum); align-content: center; }
-.viewer-advanced > pre {
-  margin: 0;
-  max-inline-size: 100%;
-  max-block-size: 35dvh;
-  overflow: auto;
-  font: var(--lo-reader-size)/1.5 var(--lo-font-mono);
-  white-space: pre;
-  overflow-wrap: normal;
+.viewer-sidecars {
+  border-block-start: 1px solid var(--lo-border);
+  margin-block-start: var(--bb-spacing-control-inline);
+  padding-block-start: var(--bb-spacing-control-block);
 }
-.viewer-advanced > pre:focus-visible { outline: var(--bb-focus-width) solid var(--bb-focus-ring); }
-.viewer-advanced [data-json-token="key"] { color: var(--bb-cue-information); }
-.viewer-advanced [data-json-token="string"] { color: var(--bb-cue-success); }
-.viewer-advanced [data-json-token="number"] { color: var(--bb-cue-warning); }
-.viewer-advanced [data-json-token="boolean"] { color: color-mix(in srgb, var(--bb-cue-information), var(--bb-cue-error)); }
-.viewer-advanced [data-json-token="null"] { color: var(--lo-fg); }
-.viewer-advanced [data-json-token="punctuation"] { color: var(--lo-fg-muted); }
+.viewer-sidecars h3 { margin: 0 0 var(--lo-space-tight); font-size: 1em; }
+.viewer-sidecars ul { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--lo-space-tight); }
+.viewer-sidecars button {
+  inline-size: 100%;
+  min-inline-size: 0;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+.sidecar-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.sidecar-viewer-header {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lo-space-tight) var(--bb-spacing-control-block);
+  padding: var(--lo-space-small) var(--bb-spacing-control-inline);
+  border-block-end: 1px solid var(--lo-border);
+}
+.sidecar-viewer-header h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1em;
+}
+.sidecar-viewer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--lo-space-tight);
+  min-inline-size: 0;
+}
+.sidecar-viewer-actions > button { min-inline-size: 0; }
+.sidecar-copy-status { grid-column: 1 / -1; margin: 0; color: var(--lo-fg-muted); }
+.sidecar-copy-status:empty { position: absolute; }
+.sidecar-viewer-body {
+  min-inline-size: 0;
+  overflow: auto;
+  padding: var(--bb-spacing-control-inline);
+}
+.sidecar-exif { margin-block-end: var(--bb-spacing-control-block); }
+.sidecar-exif > summary { min-block-size: var(--bb-interaction-target-minimum); align-content: center; }
+@media (max-width: 34rem) {
+  .sidecar-viewer-header { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 48rem) {
   .viewer-body--with-details {
     grid-template: minmax(min(10rem, 50dvh), 1fr) auto / minmax(0, 1fr);
