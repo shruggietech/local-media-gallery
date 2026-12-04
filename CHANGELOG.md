@@ -6,6 +6,8 @@ All notable changes are documented here using [Keep a Changelog](https://keepach
 
 ### Changed
 
+- Add release jumps to the changelog and make schema groups easier to scan
+  while preserving links to individual definitions.
 - Make documentation search easy to open on mobile, prioritize relevant
   matches, and show excerpts from guides and versioned references.
 - Add a first-run guide and grouped documentation navigation. Apply version

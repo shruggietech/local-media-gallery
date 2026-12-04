@@ -666,6 +666,22 @@ svg {
   margin-inline: auto;
   padding: var(--lo-space-7) var(--lo-space-5);
 }
+.release-navigation {
+  display: grid;
+  gap: var(--lo-space-2);
+  margin-block-end: var(--lo-space-4);
+  padding: var(--lo-space-4);
+  border: var(--bb-border-default) solid var(--border);
+  border-radius: var(--lo-radius-md);
+}
+.release-navigation ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lo-space-2) var(--lo-space-4);
+  margin-block: var(--lo-space-2) 0;
+  padding: 0;
+  list-style: none;
+}
 .prose pre,
 .table-scroll,
 .diagram-output {

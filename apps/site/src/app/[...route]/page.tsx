@@ -7,6 +7,7 @@ import { routeMetadata } from '../../lib/metadata';
 import { DocsControls, MissingTopicNotice } from '../../components/docs-controls';
 import { ReadingShell } from '../../components/reading-shell';
 import { CodeTools } from '../../components/code-tools';
+import { SchemaDisclosures } from '../../components/schema-disclosures';
 import type { Item, Root } from 'fumadocs-core/page-tree';
 const aliases = aliasRoutes(model.manifest);
 const everydayTopics = new Set([
@@ -88,6 +89,28 @@ function StartHere({ version }: { version: string }) {
   );
 }
 
+function ChangelogNavigation({ page }: { page: (typeof model.pages)[number] }) {
+  const releases = (page.headings ?? []).flatMap((heading) => {
+    if (heading.level !== 2) return [];
+    const match = /^\[?v?(\d+\.\d+\.\d+)\]?(?:\s|$)/.exec(heading.title);
+    return match ? [{ ...heading, version: match[1] }] : [];
+  });
+  const latest = releases.find(({ version }) => version === model.release?.version) ?? releases[0];
+  if (!latest) return null;
+
+  return (
+    <nav className="release-navigation" aria-label="Release history">
+      <a href={`#${latest.id}`}>Jump to latest release ({latest.version})</a>
+      <details>
+        <summary>Browse versions</summary>
+        <ol role="list">
+          {releases.map(({ id, title }) => <li key={id}><a href={`#${id}`}>{title}</a></li>)}
+        </ol>
+      </details>
+    </nav>
+  );
+}
+
 function resolve(requested: string) {
   return aliases.includes(requested)
     ? requested === '/docs/' || requested === '/docs/latest/'
@@ -120,6 +143,7 @@ export default async function Reference({ params }: { params: Promise<{ route: s
   const topics = snapshot ? snapshotTopics(snapshot) : [];
   const groups = snapshot ? groupTopics(snapshot.version, topics) : [];
   const indexTitle = currentIndex ? page.headings?.[0] : undefined;
+  const schemaPage = page.topic === 'schema' || snapshot?.additionalSchemas?.some(({ topic }) => topic === page.topic);
   const body = (
     <>
       {snapshot && page.topic === 'index' ? (
@@ -154,10 +178,12 @@ export default async function Reference({ params }: { params: Promise<{ route: s
           ))}
         </>
       ) : null}
+      {route === '/changelog/' && <ChangelogNavigation page={page} />}
       <a className="raw-link" href={page.raw}>
         Read raw source ↗
       </a>
       <div className="source-content" dangerouslySetInnerHTML={{ __html: page.html }} />
+      {schemaPage && <SchemaDisclosures key={route} />}
     </>
   );
   if (!snapshot)
