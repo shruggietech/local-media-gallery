@@ -196,12 +196,8 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sidecars, err := g.openSidecars(item.ID, item.Revision, nil)
-		if sidecars.makeIndex != nil {
-			sidecars.makeIndex.Close()
-		}
-		if sidecars.makeIndex != nil || err != nil {
-			t.Fatalf("oversized sidecar opened = %v, err = %v", sidecars.makeIndex != nil, err)
+		if response := testSchemaSidecarRequest(g, item); response.Code != http.StatusNoContent {
+			t.Fatalf("oversized sidecar status = %d, want %d", response.Code, http.StatusNoContent)
 		}
 	})
 	t.Run("linked", func(t *testing.T) {
@@ -216,12 +212,8 @@ func TestMakeIndexDetailsSkipOversizedAndLinkedSidecars(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		sidecars, err := g.openSidecars(item.ID, item.Revision, nil)
-		if sidecars.makeIndex != nil {
-			sidecars.makeIndex.Close()
-		}
-		if sidecars.makeIndex != nil || err != nil {
-			t.Fatalf("linked sidecar opened = %v, err = %v", sidecars.makeIndex != nil, err)
+		if response := testSchemaSidecarRequest(g, item); response.Code != http.StatusNoContent {
+			t.Fatalf("linked sidecar status = %d, want %d", response.Code, http.StatusNoContent)
 		}
 	})
 }

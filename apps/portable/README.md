@@ -14,7 +14,7 @@ Check the Windows executable’s version in **Properties → Details** in File
 Explorer. On Linux, run `./LocalMediaGallery --version`.
 
 Place the executable alongside the media. Automatic launch prioritizes the
-[recognized media subfolders](../../docs/v0.4.4/gallery-lifecycle.md#open-a-folder).
+[recognized media subfolders](../../docs/v0.4.5/gallery-lifecycle.md#open-a-folder).
 If none are present, it scans the executable directory. Choose **Open folder**
 in the toolbar to scan an entire folder. **Folder path** accepts a path directly
 if the native picker is unavailable.
@@ -44,21 +44,19 @@ first valid file for each schema.
 | Schema | First | Second | Third | Fourth |
 | --- | --- | --- | --- | --- |
 | AI | `photo.AI.json` | `photo.webp_AI.json` | `photo.webp.AI.json` | `photo_AI.json` |
+| MakeIndex | `photo.webp_meta.json` | `photo.meta.json` | `photo.webp.meta.json` | `photo_meta.json` |
 | Nastia | `photo.webp_Nastia.json` | `photo.Nastia.json` | `photo.webp.Nastia.json` | `photo_Nastia.json` |
 
-Each valid sidecar has a collapsed section for its raw JSON. The
-`photo.webp_meta.json` MakeIndex display is also available. Missing or
-invalid sidecars have no section. The viewer reads the original files in
-place, with a 16 MiB limit per sidecar.
+Each accepted sidecar has a collapsed section for its raw JSON. A MakeIndex file record also shows **Original filename** from `Name` and present **Advanced** ExifTool entries. If none of the MakeIndex patterns yields an accepted record, a historical `photo.webp_meta.json` can still supply those two fields. The viewer reads the original files in place, with a 16 MiB limit per sidecar.
 
 To enroll another format, add a Draft 2020-12 `<type>.schema.json` file to
 [`sidecar-schemas/`](sidecar-schemas/). Use a lowercase type containing
 letters, digits, or hyphen-separated words. The package build embeds every
 matching schema. Add an optional `x-sidecar` object with a `patterns` array
-to declare the adjacent filenames in lookup order. `<Name>` is the full
-media filename, including its extension. `<BaseName>` drops only the final
-extension. A schema without this annotation uses
-`<Name>_<type>.json` with lowercase, initial-capital, and uppercase type
+to declare the adjacent filenames in lookup order. `<FullName>` is the full
+media filename, including its extension, and `<Name>` is an alias. `<BaseName>`
+drops only the final extension. A schema without this annotation uses
+`<FullName>_<type>.json` with lowercase, initial-capital, and uppercase type
 suffixes. The optional schema `title` sets the section label. Schema
 references resolve within the bundled directory.
 

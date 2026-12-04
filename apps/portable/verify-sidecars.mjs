@@ -15,7 +15,7 @@ function hashes(value) {
   };
 }
 
-function makeIndexSidecar(name, media, metadata) {
+function makeIndexSidecar(name, media, metadata, overrides = {}) {
   const content = hashes(media);
   const extension = path.extname(name);
   const id = "y" + content.MD5;
@@ -28,8 +28,24 @@ function makeIndexSidecar(name, media, metadata) {
     Encoding: null, Size: media.length, IsDirectory: false, IsLink: false,
     ParentId: null, ParentIds: null, ParentName: "Media", ParentNameHashes: hashes("Media"),
     UnixTimeAccessed: unixTime, UnixTimeCreated: unixTime, UnixTimeModified: unixTime,
-    TimeAccessed: time, TimeCreated: time, TimeModified: time, Metadata: metadata,
+    TimeAccessed: time, TimeCreated: time, TimeModified: time, Metadata: metadata, ...overrides,
   }, null, 2) + "\n";
+}
+
+function formalMakeIndexSidecar(name, media, metadata, overrides = {}) {
+  const parent = hashes("Media");
+  const fallback = { DefaultString: "\uFFFD", MaxCharCount: 1 };
+  return makeIndexSidecar(name, media, metadata, {
+    ParentId: "x" + parent.MD5,
+    ParentIds: { MD5: "x" + parent.MD5, SHA256: "x" + parent.SHA256 },
+    Encoding: {
+      BodyName: "utf-8", EncodingName: "Unicode (UTF-8)", HeaderName: "utf-8", WebName: "utf-8",
+      CodePage: 65001, WindowsCodePage: 1200, Preamble: null,
+      EncoderFallback: fallback, DecoderFallback: fallback, IsReadOnly: true, IsSingleByte: false,
+      IsBrowserDisplay: true, IsBrowserSave: true, IsMailNewsDisplay: true, IsMailNewsSave: true,
+    },
+    ...overrides,
+  });
 }
 
 const redFixture = "00-renamed.png";
@@ -43,7 +59,15 @@ const pairFixture = "05-schema-pair.webp";
 const nastiaFixture = "06-nastia.only.webp";
 const invalidSchemaFixture = "07-invalid-sidecars.webp";
 const aiFixture = "08-ai-only.webp";
+const metaBasenameDotFixture = "09-meta-base-dot.webp";
+const metaFullNameDotFixture = "10-meta-full-dot.webp";
+const metaBasenameUnderscoreFixture = "11-meta-base.underscore.webp";
+const metaDirectoryFixture = "12-meta-directory.webp";
 const pairAIFile = "05-schema-pair.AI.json";
+const pairMetaFile = pairFixture + "_meta.json";
+const metaBasenameDotFile = "09-meta-base-dot.meta.json";
+const metaFullNameDotFile = metaFullNameDotFixture + ".meta.json";
+const metaBasenameUnderscoreFile = "11-meta-base.underscore_meta.json";
 const nastiaBasenameFile = "06-nastia.only_Nastia.json";
 const aiFullNameFile = aiFixture + ".AI.json";
 const literalMarkup = "<strong>literal tags inside metadata</strong>";
@@ -59,6 +83,10 @@ const exifTool = [
     Data: [{ "Image:Orientation": 1 }, { "XMP:Rating": 5 }] },
 ];
 const other = { Source: "Exiftool", Type: "GenericMetadata", Name: null, NameHashes: null, Data: "Other source" };
+const formalExifTool = [
+  { Source: "ExifTool", Type: "JsonMetadata", Name: null, NameHashes: null,
+    Data: { "File:MIMEType": "image/webp", Nested: { Tags: [literalMarkup, null] } } },
+];
 
 function nastiaSidecar(name) {
   return {
@@ -190,10 +218,10 @@ async function verifyAdvancedJson(details, raw) {
     "Keyboard scrolling moves the JSON without scrolling the sidebar");
 }
 
-async function verifySchemaPanel(details, title, raw) {
+async function verifySchemaPanel(details, title, raw, label = title) {
   const summary = details.locator("summary").filter({ hasText: new RegExp(`^${title}$`) });
   await summary.waitFor();
-  const printed = details.getByRole("region", { name: title + " JSON", exact: true });
+  const printed = details.getByRole("region", { name: label + " JSON", exact: true });
   assert.equal(await printed.isVisible(), false, title + " starts collapsed");
   await summary.click();
   await printed.locator('[data-json-token="key"]').first().waitFor();
@@ -229,7 +257,8 @@ export async function verifyPortableSidecars(target, archive) {
       [unrelatedFixture, image("#0000ff")],
       [unrelatedFixture + "_meta.json", JSON.stringify({ Name: "Unrelated original.png", Metadata: exifTool })],
       [pairFixture, webp],
-      [pairFixture + "_meta.json", makeIndexSidecar("Original pair.webp", webp, exifTool)],
+      [pairMetaFile, formalMakeIndexSidecar("Original pair.webp", webp, [other, ...formalExifTool])],
+      ["05-schema-pair.meta.json", formalMakeIndexSidecar("Lower priority.webp", webp, [other])],
       [pairFixture + "_Nastia.json", JSON.stringify(nastiaSidecar(pairFixture), null, 2) + "\n"],
       ["05-schema-pair.Nastia.json", JSON.stringify(nastiaSidecar("alternate.webp"))],
       [pairAIFile, JSON.stringify(aiSidecar("pair"), null, 2) + "\n"],
@@ -242,6 +271,17 @@ export async function verifyPortableSidecars(target, archive) {
       [aiFixture, webp],
       ["08-ai-only.AI.json", "{"],
       [aiFullNameFile, JSON.stringify(aiSidecar("only-ai"))],
+      [metaBasenameDotFixture, webp],
+      [metaBasenameDotFixture + "_meta.json", "{"],
+      [metaBasenameDotFile, formalMakeIndexSidecar("Original basename dot.webp", webp, formalExifTool)],
+      [metaFullNameDotFixture, webp],
+      [metaFullNameDotFixture + "_meta.json", formalMakeIndexSidecar("Directory candidate.webp", webp, [], { IsDirectory: true })],
+      ["10-meta-full-dot.meta.json", formalMakeIndexSidecar("Invalid size candidate.webp", webp, [], { Size: -1 })],
+      [metaFullNameDotFile, formalMakeIndexSidecar("Original full-name dot.webp", webp, formalExifTool)],
+      [metaBasenameUnderscoreFixture, webp],
+      [metaBasenameUnderscoreFile, formalMakeIndexSidecar("Original basename underscore.webp", webp, [other])],
+      [metaDirectoryFixture, webp],
+      [metaDirectoryFixture + "_meta.json", formalMakeIndexSidecar("Directory only.webp", webp, [], { IsDirectory: true })],
     ]);
     await Promise.all(Array.from(files, ([name, data]) => writeFile(path.join(gallery, name), data)));
 
@@ -290,7 +330,8 @@ export async function verifyPortableSidecars(target, archive) {
     assert.equal(metadataRequests, 0, "Opening media without Details must not request a sidecar");
     const [valid] = await Promise.all([metadataResponse(), detailButton(redFixture, "Details").click()]);
     assert.equal(valid.status(), 200, redFixture);
-    const { exifTool: raw } = await valid.json();
+    const { exifTool: raw, sidecars: legacySections } = await valid.json();
+    assert.deepEqual(legacySections ?? [], [], "Legacy MakeIndex preserves Advanced without a schema-valid raw section");
     await verifyAdvancedJson(sidebar(redFixture), raw);
     await detailButton(redFixture, "Close viewer").click();
     await page.setViewportSize(narrowViewport);
@@ -325,38 +366,51 @@ export async function verifyPortableSidecars(target, archive) {
     }
     report.checks.push("Navigation clears old metadata. Valid no-ExifTool, absent, malformed, and unrelated sidecars preserve details and playback");
 
-    for (const [name, expectedFiles] of [
-      [pairFixture, { Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }],
+    for (const [name, expectedFiles, expectedName, expectedExif] of [
+      [pairFixture, { MakeIndex: pairMetaFile, Nastia: pairFixture + "_Nastia.json", AI: pairAIFile }, "Original pair.webp", formalExifTool],
       [nastiaFixture, { Nastia: nastiaBasenameFile }],
       [invalidSchemaFixture, {}],
       [aiFixture, { AI: aiFullNameFile }],
+      [metaBasenameDotFixture, { MakeIndex: metaBasenameDotFile }, "Original basename dot.webp", formalExifTool],
+      [metaFullNameDotFixture, { MakeIndex: metaFullNameDotFile }, "Original full-name dot.webp", formalExifTool],
+      [metaBasenameUnderscoreFixture, { MakeIndex: metaBasenameUnderscoreFile }, "Original basename underscore.webp"],
+      [metaDirectoryFixture, {}],
     ]) {
       const titles = Object.keys(expectedFiles);
       report.fixture = name;
       const [response] = await Promise.all([metadataResponse(), detailButton(previous, "Next").click()]);
       const details = sidebar(name);
       const summaries = details.locator("details > summary");
-      const hasMakeIndex = name === pairFixture;
       assert.equal(response.status(), titles.length ? 200 : 204, name);
       await details.getByText("Path", { exact: true }).waitFor();
-      if (hasMakeIndex) await details.getByText("Original pair.webp", { exact: true }).waitFor();
       const metadata = titles.length ? await response.json() : undefined;
+      assert.equal(metadata?.originalFilename, expectedName, name + " projects the selected sidecar's original filename");
+      if (expectedName) await details.getByText(expectedName, { exact: true }).waitFor();
+      else await details.getByText("Original filename", { exact: true }).waitFor({ state: "hidden" });
       const entries = metadata?.sidecars ?? [];
       assert.deepEqual(entries.map(({ title }) => title).sort(), titles.toSorted(), name + " validated sidecar titles");
-      for (const title of [...titles, ...(hasMakeIndex ? ["Advanced"] : [])]) {
+      for (const title of [...titles, ...(expectedExif ? ["Advanced"] : [])]) {
         await summaries.filter({ hasText: new RegExp(`^${title}$`) }).waitFor();
       }
-      assert.equal(await summaries.count(), titles.length + Number(hasMakeIndex), name + " shows only its own metadata sections");
+      const sectionCount = titles.length + Number(Boolean(expectedExif));
+      assert.equal(await summaries.count(), sectionCount, name + " shows only its own metadata sections");
       assert.equal(await details.locator("details[open]").count(), 0, name + " starts with every metadata section collapsed");
+      if (expectedExif) {
+        assert.deepEqual(JSON.parse(metadata.exifTool), expectedExif, name + " projects only ExifTool from the selected record");
+        await verifySchemaPanel(details, "Advanced", metadata.exifTool, "ExifTool");
+      } else {
+        assert.equal(metadata?.exifTool, undefined, name + " has no ExifTool projection");
+      }
       for (const [title, filename] of Object.entries(expectedFiles)) {
         const { json } = entries.find(entry => entry.title === title);
         assert.equal(json, files.get(filename), title + " preserves the first valid sidecar in schema order");
         await verifySchemaPanel(details, title, json);
       }
-      assert.equal(await details.locator("details[open]").count(), titles.length, name + " sections expand independently");
+      assert.equal(await details.locator("details[open]").count(), sectionCount, name + " sections expand independently");
       previous = name;
     }
-    report.checks.push("Nastia and AI follow the schemas' filename order, fall back from invalid preferred files, and show literal JSON in collapsed sections alongside MakeIndex");
+    report.checks.push("Nastia and AI keep their filename precedence and render literal JSON alongside schema-valid MakeIndex");
+    report.checks.push("Formal MakeIndex recognizes all four filename variations, skips malformed, schema-invalid, and directory candidates, and projects the selected record into Original filename, Advanced ExifTool, and collapsed raw JSON. Legacy MakeIndex keeps its existing fields");
     await detailButton(previous, "Close viewer").click();
     await card("Settings").click();
     await page.getByRole("dialog", { name: "Settings", exact: true })

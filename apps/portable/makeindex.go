@@ -114,6 +114,20 @@ func parseMakeIndexDetails(data []byte) *makeIndexDetails {
 	if !utf8.Valid(data) || json.Unmarshal(data, &record) != nil || !record.isFile() {
 		return nil
 	}
+	return makeIndexFields(record, true)
+}
+
+// The caller has already validated the formal schema. Ignore directory records
+// and keep the exact JSON text of ExifTool records for the existing view.
+func parseValidatedMakeIndexDetails(data []byte) *makeIndexDetails {
+	var record makeIndexObject
+	if json.Unmarshal(data, &record) != nil || !bytes.Equal(record["IsDirectory"], []byte("false")) {
+		return nil
+	}
+	return makeIndexFields(record, false)
+}
+
+func makeIndexFields(record makeIndexObject, legacy bool) *makeIndexDetails {
 	details := &makeIndexDetails{OriginalFilename: record.text("Name")}
 	if details.OriginalFilename == "" {
 		return nil
@@ -132,9 +146,12 @@ func parseMakeIndexDetails(data []byte) *makeIndexDetails {
 			continue
 		}
 		var entry makeIndexObject
-		if json.Unmarshal(raw, &entry) != nil || !entry.has("Source Type", jsonString) ||
+		if json.Unmarshal(raw, &entry) != nil {
+			return nil
+		}
+		if legacy && (!entry.has("Source Type", jsonString) ||
 			!entry.has("Name", jsonString+"n") || !entry.has("Data", jsonString+"n{[") ||
-			!entry.nullableHashes("NameHashes") {
+			!entry.nullableHashes("NameHashes")) {
 			return nil
 		}
 		if entry.text("Source") == "ExifTool" {
