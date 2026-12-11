@@ -16,7 +16,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 [dependencies]
 gallery-update = { path = "../../../crates/gallery-update" }
 dirs = "=7.0.0"
-ctrlc = { version = "=3.5.3", features = ["termination"] }
+ctrlc = { version = "=3.5.4", features = ["termination"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 gallery-preparation = { path = "../../../crates/gallery-preparation" }
 gallery-core = { path = "../../../crates/gallery-core" }
