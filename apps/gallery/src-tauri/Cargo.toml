@@ -16,7 +16,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 [dependencies]
 gallery-update = { path = "../../../crates/gallery-update" }
 dirs = "=7.0.0"
-ctrlc = { version = "=3.5.3", features = ["termination"] }
+ctrlc = { version = "=3.5.4", features = ["termination"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 gallery-preparation = { path = "../../../crates/gallery-preparation" }
 gallery-core = { path = "../../../crates/gallery-core" }
@@ -29,7 +29,7 @@ uuid = { version = "=1.29.3", features = ["v4"] }
 tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-wdio-webdriver = { version = "=1.5.1", optional = true }
-tokio = { version = "=1.54.1", features = ["time"] }
+tokio = { version = "=1.54.2", features = ["time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
