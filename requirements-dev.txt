@@ -1,8 +1,8 @@
 Pillow==13.0.0
 fonttools==4.69.1
 jsonschema==4.26.0
-PyYAML==6.0.4
-coloraide==8.17
+PyYAML==6.0.5
+coloraide==8.17.4
 svgelements==1.9.6
-pikepdf==10.18.3
-PyMuPDF==2.2
+pikepdf==10.18.5
+PyMuPDF==2.3
